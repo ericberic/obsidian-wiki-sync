@@ -64,6 +64,19 @@ Keep `__mocks__/obsidian.ts` minimal — add stubs only when a test breaks.
 
 ---
 
+## Engineering Principles
+
+- **YAGNI:** implement only what the current issue requires — no speculative features.
+- **DRY:** extract shared logic into a helper; never copy-paste a block.
+- **Single responsibility:** each module/class owns one concern; program to interfaces, not implementations.
+- **TDD:** write or update tests before or alongside implementation, never after.
+- **Test layers:** unit-test pure logic in `github.ts`, `sync.ts`, and `outbox.ts`; integration-test the full pull flow against a mocked `requestUrl` layer.
+- **Data model first:** define or update `types.ts` interfaces before writing implementation code.
+- **PRs only:** all changes land via a PR from a worktree branch — no direct commits to `main`.
+- **`gh` CLI:** use `gh` for all GitHub operations (PRs, issues, releases).
+
+---
+
 ## Release
 
 Trigger: push a tag matching `[0-9]+.[0-9]+.[0-9]+`. CI runs `npm ci → build → GitHub Release` with `main.js`, `manifest.json`, `styles.css`. BRAT requires a release to exist before install.
