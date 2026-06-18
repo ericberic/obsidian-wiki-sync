@@ -1,0 +1,208 @@
+import { App, TFile } from "obsidian";
+import { SyncEngine } from "../sync";
+import { WikiSyncSettings } from "../types";
+import { GitHubClient } from "../github";
+
+jest.mock("../github");
+
+describe("SyncEngine", () => {
+  let mockApp: any;
+  let mockVault: any;
+  let settings: WikiSyncSettings;
+  let mockGithub: jest.Mocked<GitHubClient>;
+  let engine: SyncEngine;
+  let mockOnStatusUpdate: jest.Mock;
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+
+    mockVault = {
+      create: jest.fn().mockResolvedValue(undefined),
+      modify: jest.fn().mockResolvedValue(undefined),
+      trash: jest.fn().mockResolvedValue(undefined),
+      getAbstractFileByPath: jest.fn().mockReturnValue(null),
+      createFolder: jest.fn().mockResolvedValue(undefined),
+      getFiles: jest.fn().mockReturnValue([]),
+    };
+
+    mockApp = {
+      vault: mockVault,
+    };
+
+    settings = {
+      repo: "ericberic/jesse-and-eric",
+      branch: "main",
+      repoPath: "wiki",
+      githubPat: "secret",
+      lastSyncedSha: "",
+      syncOnOpen: true,
+      autoSyncIntervalMinutes: 30,
+      excludedPaths: ["incoming", "_outbox", "raw"],
+      outboxEnabled: false,
+      outboxVaultPath: "_outbox",
+      outboxRepoPath: "incoming",
+    };
+
+    mockGithub = new GitHubClient("", "", "") as jest.Mocked<GitHubClient>;
+    mockOnStatusUpdate = jest.fn();
+
+    engine = new SyncEngine(
+      mockApp as unknown as App,
+      settings,
+      mockGithub,
+      mockOnStatusUpdate
+    );
+  });
+
+  describe("isExcluded", () => {
+    test("excludes exact path match", () => {
+      expect(engine.isExcluded("incoming")).toBe(true);
+      expect(engine.isExcluded("raw")).toBe(true);
+    });
+
+    test("excludes nested path match", () => {
+      expect(engine.isExcluded("incoming/note.md")).toBe(true);
+      expect(engine.isExcluded("raw/nested/note.md")).toBe(true);
+    });
+
+    test("does not exclude partial segment matches", () => {
+      expect(engine.isExcluded("incoming-notes.md")).toBe(false);
+      expect(engine.isExcluded("raw-file.md")).toBe(false);
+    });
+
+    test("handles leading and trailing slashes", () => {
+      expect(engine.isExcluded("/incoming/")).toBe(true);
+      expect(engine.isExcluded("/raw/nested")).toBe(true);
+    });
+  });
+
+  describe("First Pull", () => {
+    test("performs first pull successfully with repoPath stripping and index.md priority", async () => {
+      mockGithub.getHeadSha.mockResolvedValue("head-sha-123");
+      mockGithub.getTree.mockResolvedValue({
+        truncated: false,
+        tree: [
+          { path: "wiki/resources/image.png", type: "blob", sha: "sha-img" },
+          { path: "wiki/index.md", type: "blob", sha: "sha-idx" },
+          { path: "wiki/notes/page1.md", type: "blob", sha: "sha-p1" },
+        ],
+      });
+      mockGithub.downloadFile.mockImplementation(async (path: string) => {
+        if (path === "wiki/index.md") return "Index Content";
+        if (path === "wiki/notes/page1.md") return "Page 1 Content";
+        if (path === "wiki/resources/image.png") return "Image Binary";
+        return "";
+      });
+
+      await engine.sync();
+
+      // Check folder creation calls
+      expect(mockVault.createFolder).toHaveBeenCalledWith("resources");
+      expect(mockVault.createFolder).toHaveBeenCalledWith("notes");
+
+      // Check index.md pulled first before page1.md or resources
+      const createCalls = mockVault.create.mock.calls;
+      expect(createCalls).toHaveLength(3);
+      expect(createCalls[0][0]).toBe("index.md"); // Priority check!
+      expect(createCalls[0][1]).toBe("Index Content");
+
+      // Settings updated
+      expect(settings.lastSyncedSha).toBe("head-sha-123");
+      expect(mockOnStatusUpdate).toHaveBeenCalledWith({
+        sha: "head-sh",
+        time: expect.any(String),
+        count: 3,
+      });
+    });
+
+    test("falls back to Contents API when tree is truncated", async () => {
+      mockGithub.getHeadSha.mockResolvedValue("head-sha-123");
+      mockGithub.getTree.mockResolvedValue({
+        truncated: true,
+        tree: [],
+      });
+      mockGithub.getContentsRecursive.mockResolvedValue([
+        { path: "wiki/index.md", type: "blob", sha: "sha-idx" },
+      ]);
+      mockGithub.downloadFile.mockResolvedValue("Index Content");
+
+      await engine.sync();
+
+      expect(mockGithub.getContentsRecursive).toHaveBeenCalledWith("wiki");
+      expect(mockVault.create).toHaveBeenCalledWith("index.md", "Index Content");
+    });
+  });
+
+  describe("Incremental Pull", () => {
+    beforeEach(() => {
+      settings.lastSyncedSha = "old-sha";
+    });
+
+    test("skips sync if SHA is unchanged", async () => {
+      mockGithub.getHeadSha.mockResolvedValue("old-sha");
+      mockVault.getFiles.mockReturnValue([]);
+
+      await engine.sync();
+
+      expect(mockGithub.getChangedFiles).not.toHaveBeenCalled();
+      expect(mockOnStatusUpdate).toHaveBeenCalledWith({
+        sha: "old-sha",
+        time: expect.any(String),
+        count: 0,
+      });
+    });
+
+    test("syncs added, modified, and deleted files", async () => {
+      mockGithub.getHeadSha.mockResolvedValue("new-sha");
+      mockGithub.getChangedFiles.mockResolvedValue([
+        { path: "wiki/added.md", status: "added", sha: "sha-add" },
+        { path: "wiki/modified.md", status: "modified", sha: "sha-mod" },
+        { path: "wiki/removed.md", status: "removed", sha: "" },
+      ]);
+      mockGithub.downloadFile.mockResolvedValue("File Content");
+
+      // Mock modified.md existing, others not
+      const mockFileObj = Object.create(TFile.prototype);
+      mockFileObj.path = "modified.md";
+
+      const mockRemovedObj = Object.create(TFile.prototype);
+      mockRemovedObj.path = "removed.md";
+
+      mockVault.getAbstractFileByPath.mockImplementation((path: string) => {
+        if (path === "modified.md") return mockFileObj;
+        if (path === "removed.md") return mockRemovedObj;
+        return null;
+      });
+
+      await engine.sync();
+
+      expect(mockVault.create).toHaveBeenCalledWith("added.md", "File Content");
+      expect(mockVault.modify).toHaveBeenCalledWith(mockFileObj, "File Content");
+      expect(mockVault.trash).toHaveBeenCalledWith(mockRemovedObj, true);
+    });
+
+    test("triggers first pull fallback if changed files list is >= 300", async () => {
+      mockGithub.getHeadSha.mockResolvedValue("new-sha");
+
+      // Generate 300 dummy changes
+      const changes = Array.from({ length: 300 }, (_, i) => ({
+        path: `wiki/file${i}.md`,
+        status: "added" as const,
+        sha: `sha-${i}`,
+      }));
+      mockGithub.getChangedFiles.mockResolvedValue(changes);
+
+      // Setup first pull mock returns
+      mockGithub.getTree.mockResolvedValue({
+        truncated: false,
+        tree: [{ path: "wiki/index.md", type: "blob", sha: "sha-idx" }],
+      });
+      mockGithub.downloadFile.mockResolvedValue("Index Content");
+
+      await engine.sync();
+
+      expect(mockGithub.getTree).toHaveBeenCalledWith("new-sha", true);
+      expect(mockVault.create).toHaveBeenCalledWith("index.md", "Index Content");
+    });
+  });
+});

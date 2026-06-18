@@ -1,0 +1,34 @@
+export interface WikiSyncSettings {
+  repo: string;                     // "ericberic/jesse-and-eric"
+  branch: string;                   // "main"
+  repoPath: string;                 // "wiki" — strip prefix when writing to vault
+  githubPat: string;
+  lastSyncedSha: string;            // internal, not shown in UI
+  syncOnOpen: boolean;              // default: true
+  autoSyncIntervalMinutes: number;  // default: 30, 0 = disabled
+  excludedPaths: string[];          // default: ["incoming", "_outbox", "raw"]
+  outboxEnabled: boolean;           // default: false (Phase 2)
+  outboxVaultPath: string;          // default: "_outbox"
+  outboxRepoPath: string;           // default: "incoming"
+}
+
+export const DEFAULT_SETTINGS: WikiSyncSettings = {
+  repo: "",
+  branch: "main",
+  repoPath: "",
+  githubPat: "",
+  lastSyncedSha: "",
+  syncOnOpen: true,
+  autoSyncIntervalMinutes: 30,
+  excludedPaths: ["incoming", "_outbox", "raw"],
+  outboxEnabled: false,
+  outboxVaultPath: "_outbox",
+  outboxRepoPath: "incoming"
+};
+
+export interface RemoteFile {
+  path: string; // Repo-relative path
+  type: "blob" | "tree";
+  sha: string;
+  size?: number;
+}

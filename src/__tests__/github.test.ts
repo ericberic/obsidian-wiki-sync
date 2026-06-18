@@ -1,0 +1,137 @@
+import { requestUrl } from "obsidian";
+import { GitHubClient, base64ToUtf8, utf8ToBase64 } from "../github";
+
+const mockRequestUrl = requestUrl as jest.Mock;
+
+describe("Base64 Helpers", () => {
+  test("UTF-8 safety for encoding and decoding", () => {
+    const text = "Hello World! 🚀 Emojis & Spanish characters: ñ, á, ü";
+    const encoded = utf8ToBase64(text);
+    const decoded = base64ToUtf8(encoded);
+    expect(decoded).toBe(text);
+  });
+});
+
+describe("GitHubClient", () => {
+  let client: GitHubClient;
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    client = new GitHubClient("ericberic/obsidian-wiki-sync", "main", "fake-token");
+  });
+
+  test("getHeadSha() success", async () => {
+    mockRequestUrl.mockResolvedValueOnce({
+      status: 200,
+      json: {
+        object: {
+          sha: "abcdef1234567890",
+        },
+      },
+    });
+
+    const sha = await client.getHeadSha();
+    expect(sha).toBe("abcdef1234567890");
+    expect(mockRequestUrl).toHaveBeenCalledWith(
+      expect.objectContaining({
+        url: "https://api.github.com/repos/ericberic/obsidian-wiki-sync/git/refs/heads/main",
+        method: "GET",
+        headers: expect.objectContaining({
+          "Authorization": "token fake-token",
+          "Accept": "application/vnd.github.v3+json",
+        }),
+      })
+    );
+  });
+
+  test("getTree() success", async () => {
+    mockRequestUrl.mockResolvedValueOnce({
+      status: 200,
+      json: {
+        truncated: false,
+        tree: [
+          { path: "wiki/index.md", type: "blob", sha: "sha1" },
+          { path: "wiki/sub", type: "tree", sha: "sha2" },
+        ],
+      },
+    });
+
+    const { tree, truncated } = await client.getTree("sha123", true);
+    expect(truncated).toBe(false);
+    expect(tree).toHaveLength(2);
+    expect(tree[0]).toEqual({
+      path: "wiki/index.md",
+      type: "blob",
+      sha: "sha1",
+      size: undefined,
+    });
+  });
+
+  test("getContentsRecursive() parses files and directories", async () => {
+    // First call returns a file and a directory
+    mockRequestUrl.mockResolvedValueOnce({
+      status: 200,
+      json: [
+        { path: "wiki/file1.md", type: "file", sha: "f1" },
+        { path: "wiki/subfolder", type: "dir", sha: "d1" },
+      ],
+    });
+
+    // Second call (for subfolder) returns a nested file
+    mockRequestUrl.mockResolvedValueOnce({
+      status: 200,
+      json: [
+        { path: "wiki/subfolder/file2.md", type: "file", sha: "f2" },
+      ],
+    });
+
+    const files = await client.getContentsRecursive("wiki");
+    expect(files).toHaveLength(2);
+    expect(files[0].path).toBe("wiki/file1.md");
+    expect(files[1].path).toBe("wiki/subfolder/file2.md");
+  });
+
+  test("getChangedFiles() handles added, modified, removed, and renamed files", async () => {
+    mockRequestUrl.mockResolvedValueOnce({
+      status: 200,
+      json: {
+        files: [
+          { filename: "wiki/added.md", status: "added", sha: "sha-add" },
+          { filename: "wiki/modified.md", status: "modified", sha: "sha-mod" },
+          { filename: "wiki/deleted.md", status: "removed" },
+          {
+            filename: "wiki/renamed-new.md",
+            previous_filename: "wiki/renamed-old.md",
+            status: "renamed",
+            sha: "sha-rename",
+          },
+        ],
+      },
+    });
+
+    const changes = await client.getChangedFiles("base-sha", "head-sha");
+    expect(changes).toEqual([
+      { path: "wiki/added.md", status: "added", sha: "sha-add" },
+      { path: "wiki/modified.md", status: "modified", sha: "sha-mod" },
+      { path: "wiki/deleted.md", status: "removed", sha: "" },
+      { path: "wiki/renamed-old.md", status: "removed", sha: "" },
+      { path: "wiki/renamed-new.md", status: "added", sha: "sha-rename" },
+    ]);
+  });
+
+  test("downloadFile() base64 decodes content correctly", async () => {
+    const rawContent = "Hello from GitHub! 🌟";
+    const encoded = utf8ToBase64(rawContent);
+
+    mockRequestUrl.mockResolvedValueOnce({
+      status: 200,
+      json: {
+        content: encoded,
+        encoding: "base64",
+      },
+    });
+
+    const content = await client.downloadFile("wiki/index.md");
+    expect(content).toBe(rawContent);
+  });
+});
