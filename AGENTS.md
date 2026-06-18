@@ -62,7 +62,7 @@ tsconfig.json
 ### iOS Compatibility (non-negotiable)
 
 - **All HTTP via `requestUrl` from `'obsidian'`** — never `fetch`. Bypasses iOS WebKit CORS.
-- `atob()` / `btoa()` for base64 — never `Buffer`
+- Base64: use `TextDecoder` / `TextEncoder` + `Uint8Array` for UTF-8 safety — plain `atob()`/`btoa()` corrupts non-ASCII characters (emojis, accented letters). Never `Buffer`.
 - No `require()`, no Node.js built-ins, no Electron APIs, no native binaries
 - `Platform.isMobileApp` for platform-specific paths
 - Settings via `loadData()` / `saveData()` — never `localStorage`
@@ -111,12 +111,13 @@ interface WikiSyncSettings {
 
 1. Get current HEAD SHA — if unchanged, return early
 2. `GET /repos/{repo}/compare/{lastSha}...{currentSha}` → `files[]`
-3. For each file: skip if outside `repoPath/` or in `excludedPaths`, else download (added/modified) or `vault.trash()` (removed)
-4. Update `lastSyncedSha`, `saveData()`
+3. **300-file cap:** if `files.length >= 300` the Compare API has truncated the list — fall back to full first-pull logic (tree fetch + download all) rather than syncing an incomplete diff
+4. For each file: skip if outside `repoPath/` or in `excludedPaths`, else download (added/modified) or `vault.trash()` (removed)
+5. Update `lastSyncedSha`, `saveData()`
 
 ### Excluded paths
 
-Default: `["incoming", "_outbox", "raw"]`. Matched as vault-relative path prefixes. Files matching are never written or trashed by the plugin.
+Default: `["incoming", "_outbox", "raw"]`. Matched on path segments, not bare string prefix — a file is excluded if its vault-relative path equals an entry exactly OR starts with `entry + "/"`. This prevents `"raw"` from matching `"raw-notes.md"`. Files matching are never written or trashed by the plugin.
 
 ---
 
@@ -132,7 +133,7 @@ Key test surface (see issue #1 for full matrix):
 - `sync.ts`: first pull (normal + truncated fallback + index.md priority), incremental (unchanged SHA early-return, added/modified/removed), `excludedPaths` honored for both write and trash, `repoPath` prefix strip/re-add
 - `outbox.ts`: when `outboxEnabled: false`, `flush()` is a no-op and no vault events registered
 
-**Do not test:** plugin lifecycle (`onload`/`onunload`), settings tab UI, `atob`/`btoa` correctness, HTTP errors/rate limits, trigger wiring.
+**Do not test:** plugin lifecycle (`onload`/`onunload`), settings tab UI, `TextDecoder`/`TextEncoder` correctness, HTTP errors/rate limits, trigger wiring.
 
 ---
 
