@@ -94,6 +94,14 @@ describe("SyncEngine", () => {
         return "";
       });
 
+      const mockImgFile = Object.create(TFile.prototype);
+      mockImgFile.path = "resources/image.png";
+      const mockIdxFile = Object.create(TFile.prototype);
+      mockIdxFile.path = "index.md";
+      const mockP1File = Object.create(TFile.prototype);
+      mockP1File.path = "notes/page1.md";
+      mockVault.getFiles.mockReturnValue([mockImgFile, mockIdxFile, mockP1File]);
+
       await engine.sync();
 
       // Check folder creation calls
@@ -130,6 +138,38 @@ describe("SyncEngine", () => {
 
       expect(mockGithub.getContentsRecursive).toHaveBeenCalledWith("wiki");
       expect(mockVault.create).toHaveBeenCalledWith("index.md", "Index Content");
+    });
+
+    test("prunes orphaned local files in full pull", async () => {
+      mockGithub.getHeadSha.mockResolvedValue("head-sha-123");
+      mockGithub.getTree.mockResolvedValue({
+        truncated: false,
+        tree: [
+          { path: "wiki/index.md", type: "blob", sha: "sha-idx" },
+        ],
+      });
+      mockGithub.downloadFile.mockResolvedValue("Index Content");
+
+      const mockIndexFile = Object.create(TFile.prototype);
+      mockIndexFile.path = "index.md";
+
+      const mockOrphanedFile = Object.create(TFile.prototype);
+      mockOrphanedFile.path = "orphaned.md";
+
+      const mockExcludedFile = Object.create(TFile.prototype);
+      mockExcludedFile.path = "incoming/raw-notes.md";
+
+      mockVault.getFiles.mockReturnValue([
+        mockIndexFile,
+        mockOrphanedFile,
+        mockExcludedFile,
+      ]);
+
+      await engine.firstPull("head-sha-123");
+
+      expect(mockVault.trash).toHaveBeenCalledWith(mockOrphanedFile, true);
+      expect(mockVault.trash).not.toHaveBeenCalledWith(mockIndexFile, true);
+      expect(mockVault.trash).not.toHaveBeenCalledWith(mockExcludedFile, true);
     });
   });
 

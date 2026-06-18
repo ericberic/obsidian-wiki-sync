@@ -90,7 +90,8 @@ export class GitHubClient {
 
   async getContentsRecursive(path: string): Promise<RemoteFile[]> {
     const cleanPath = path.replace(/^\//, "").replace(/\/$/, "");
-    const url = `https://api.github.com/repos/${this.repo}/contents/${cleanPath}?ref=${this.branch}`;
+    const pathPart = cleanPath ? `/${cleanPath}` : "";
+    const url = `https://api.github.com/repos/${this.repo}/contents${pathPart}?ref=${this.branch}`;
     const res = await requestUrl({
       url,
       method: "GET",

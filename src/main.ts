@@ -1,4 +1,4 @@
-import { Plugin, Notice } from "obsidian";
+import { Plugin, Notice, debounce } from "obsidian";
 import { WikiSyncSettings, DEFAULT_SETTINGS } from "./types";
 import { GitHubClient } from "./github";
 import { SyncEngine, SyncStatus } from "./sync";
@@ -11,7 +11,11 @@ export default class WikiSyncPlugin extends Plugin {
   outboxManager!: OutboxManager;
   private isSyncing = false;
   private statusBarItem!: HTMLElement;
-  private autoSyncIntervalId: number | null = null;
+  private lastSyncTimestamp = Date.now();
+
+  debouncedSaveSettings = debounce(async () => {
+    await this.saveSettings();
+  }, 1000, true);
 
   async onload(): Promise<void> {
     await this.loadSettings();
@@ -43,20 +47,16 @@ export default class WikiSyncPlugin extends Plugin {
     // Register settings tab
     this.addSettingTab(new WikiSyncSettingTab(this.app, this));
 
-    // Setup auto sync
-    this.setupAutoSync();
+    // Setup auto sync check (every minute)
+    this.registerInterval(window.setInterval(() => {
+      this.checkAutoSync();
+    }, 60000));
 
     // Sync on open (layout ready)
     if (this.settings.syncOnOpen) {
       this.app.workspace.onLayoutReady(() => {
         this.runSync(true);
       });
-    }
-  }
-
-  onunload(): void {
-    if (this.autoSyncIntervalId) {
-      window.clearInterval(this.autoSyncIntervalId);
     }
   }
 
@@ -87,19 +87,14 @@ export default class WikiSyncPlugin extends Plugin {
     this.initializeComponents(); // Re-initialize with updated settings
   }
 
-  setupAutoSync(): void {
-    if (this.autoSyncIntervalId) {
-      window.clearInterval(this.autoSyncIntervalId);
-      this.autoSyncIntervalId = null;
-    }
-
+  checkAutoSync(): void {
+    if (this.isSyncing) return;
     const intervalMinutes = this.settings.autoSyncIntervalMinutes;
     if (intervalMinutes > 0) {
-      const intervalMs = intervalMinutes * 60 * 1000;
-      this.autoSyncIntervalId = window.setInterval(() => {
+      const now = Date.now();
+      if (now - this.lastSyncTimestamp >= intervalMinutes * 60 * 1000) {
         this.runSync(true);
-      }, intervalMs);
-      this.registerInterval(this.autoSyncIntervalId);
+      }
     }
   }
 
@@ -127,6 +122,7 @@ export default class WikiSyncPlugin extends Plugin {
 
     try {
       await this.syncEngine.sync();
+      this.lastSyncTimestamp = Date.now();
       if (!isBackground) {
         new Notice("Wiki Sync: Sync complete!");
       }

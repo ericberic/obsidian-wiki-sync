@@ -107,10 +107,8 @@ export class SyncEngine {
       }
     }
 
-    const sortedToPull = [...indexFiles, ...otherFiles];
-    let successCount = 0;
-
-    for (const file of sortedToPull) {
+    // Download and modify index.md files sequentially
+    for (const file of indexFiles) {
       const vaultPath = this.getVaultPath(file.path);
       const content = await this.github.downloadFile(file.path);
       await this.ensureFolderExists(vaultPath);
@@ -119,16 +117,43 @@ export class SyncEngine {
       if (existingFile) {
         if (existingFile instanceof TFile) {
           await this.app.vault.modify(existingFile, content);
-          successCount++;
         }
       } else {
         await this.app.vault.create(vaultPath, content);
-        successCount++;
+      }
+    }
+
+    // Download other files in parallel (concurrency limit = 5)
+    await this.parallelLimit(otherFiles, 5, async (file) => {
+      const vaultPath = this.getVaultPath(file.path);
+      const content = await this.github.downloadFile(file.path);
+      await this.ensureFolderExists(vaultPath);
+
+      const existingFile = this.app.vault.getAbstractFileByPath(vaultPath);
+      if (existingFile) {
+        if (existingFile instanceof TFile) {
+          await this.app.vault.modify(existingFile, content);
+        }
+      } else {
+        await this.app.vault.create(vaultPath, content);
+      }
+    });
+
+    // Prune orphaned local files
+    const remoteVaultPaths = new Set(filtered.map((f) => this.getVaultPath(f.path)));
+    const localFiles = this.app.vault.getFiles();
+    for (const localFile of localFiles) {
+      const vaultPath = localFile.path;
+      if (this.isExcluded(vaultPath)) {
+        continue;
+      }
+      if (!remoteVaultPaths.has(vaultPath)) {
+        await this.app.vault.trash(localFile, true);
       }
     }
 
     this.settings.lastSyncedSha = headSha;
-    this.updateStatus(headSha, successCount);
+    this.updateStatus(headSha, this.getSyncedFilesCount());
   }
 
   async incrementalPull(headSha: string): Promise<void> {
@@ -210,5 +235,23 @@ export class SyncEngine {
         count,
       });
     }
+  }
+
+  private async parallelLimit<T>(
+    items: T[],
+    limit: number,
+    fn: (item: T) => Promise<void>
+  ): Promise<void> {
+    const executing = new Set<Promise<void>>();
+    for (const item of items) {
+      const p = Promise.resolve().then(() => fn(item));
+      executing.add(p);
+      const clean = () => executing.delete(p);
+      p.then(clean, clean);
+      if (executing.size >= limit) {
+        await Promise.race(executing);
+      }
+    }
+    await Promise.all(executing);
   }
 }

@@ -1,4 +1,4 @@
-import { App, PluginSettingTab, Setting } from "obsidian";
+import { App, PluginSettingTab, Setting, Notice } from "obsidian";
 import type { WikiSyncPlugin } from "./main";
 
 export class WikiSyncSettingTab extends PluginSettingTab {
@@ -24,7 +24,7 @@ export class WikiSyncSettingTab extends PluginSettingTab {
           .setValue(this.plugin.settings.repo)
           .onChange(async (value) => {
             this.plugin.settings.repo = value;
-            await this.plugin.saveSettings();
+            this.plugin.debouncedSaveSettings();
           })
       );
 
@@ -37,7 +37,7 @@ export class WikiSyncSettingTab extends PluginSettingTab {
           .setValue(this.plugin.settings.branch)
           .onChange(async (value) => {
             this.plugin.settings.branch = value;
-            await this.plugin.saveSettings();
+            this.plugin.debouncedSaveSettings();
           })
       );
 
@@ -50,7 +50,7 @@ export class WikiSyncSettingTab extends PluginSettingTab {
           .setValue(this.plugin.settings.repoPath)
           .onChange(async (value) => {
             this.plugin.settings.repoPath = value;
-            await this.plugin.saveSettings();
+            this.plugin.debouncedSaveSettings();
           })
       );
 
@@ -64,7 +64,7 @@ export class WikiSyncSettingTab extends PluginSettingTab {
           .setValue(this.plugin.settings.githubPat)
           .onChange(async (value) => {
             this.plugin.settings.githubPat = value;
-            await this.plugin.saveSettings();
+            this.plugin.debouncedSaveSettings();
           });
       });
 
@@ -90,8 +90,7 @@ export class WikiSyncSettingTab extends PluginSettingTab {
           .onChange(async (value) => {
             const num = parseInt(value, 10);
             this.plugin.settings.autoSyncIntervalMinutes = isNaN(num) ? 0 : num;
-            await this.plugin.saveSettings();
-            this.plugin.setupAutoSync();
+            this.plugin.debouncedSaveSettings();
           })
       );
 
@@ -107,7 +106,21 @@ export class WikiSyncSettingTab extends PluginSettingTab {
               .split(",")
               .map((s) => s.trim())
               .filter(Boolean);
+            this.plugin.debouncedSaveSettings();
+          })
+      );
+
+    new Setting(containerEl)
+      .setName("Reset Sync State")
+      .setDesc("Clear the cached last synced commit SHA. The next sync will run a full first pull.")
+      .addButton((button) =>
+        button
+          .setButtonText("Reset Sync State")
+          .setWarning()
+          .onClick(async () => {
+            this.plugin.settings.lastSyncedSha = "";
             await this.plugin.saveSettings();
+            new Notice("Sync state reset. Next sync will be a full pull.");
           })
       );
 
