@@ -32,6 +32,8 @@ Direct commits to `main` are forbidden regardless of how small the change.
 - For non-trivial work: propose a plan, implement incrementally. Ask if scope or design impact is unclear.
 - Call out trade-offs explicitly.
 - All changes land via a PR from a worktree branch. Use `gh` for all GitHub operations (PRs, issues, releases).
+- When a reviewer leaves feedback: push the fix to the branch AND reply inline to the comment thread explaining what changed. Do not silently push and leave threads unaddressed.
+- Do not resolve review threads — leave that for the human reviewer.
 
 ---
 
