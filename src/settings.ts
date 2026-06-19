@@ -124,18 +124,6 @@ export class WikiSyncSettingTab extends PluginSettingTab {
       );
 
     new Setting(containerEl)
-      .setName("Prune Orphaned Files")
-      .setDesc("Delete local files in the vault that do not exist in the remote repository. WARNING: This can delete personal notes if they are not in the repository or excluded paths.")
-      .addToggle((toggle) =>
-        toggle
-          .setValue(this.plugin.settings.pruneOrphanedFiles)
-          .onChange(async (value) => {
-            this.plugin.settings.pruneOrphanedFiles = value;
-            await this.plugin.saveSettings();
-          })
-      );
-
-    new Setting(containerEl)
       .setName("Reset Sync State")
       .setDesc("Clear the cached last synced commit SHA. The next sync will run a full first pull.")
       .addButton((button) =>
@@ -147,35 +135,6 @@ export class WikiSyncSettingTab extends PluginSettingTab {
             await this.plugin.saveSettings();
             new Notice("Sync state reset. Next sync will be a full pull.");
           })
-      );
-
-    containerEl.createEl("h3", { text: "Outbox (Phase 2, coming soon)" });
-
-    new Setting(containerEl)
-      .setName("Enable Outbox")
-      .setDesc("Enable outbox monitoring for uploading notes (disabled in Phase 1)")
-      .addToggle((toggle) =>
-        toggle
-          .setValue(false)
-          .setDisabled(true)
-      );
-
-    new Setting(containerEl)
-      .setName("Outbox Vault Path")
-      .setDesc("Vault folder to monitor (disabled in Phase 1)")
-      .addText((text) =>
-        text
-          .setValue(this.plugin.settings.outboxVaultPath)
-          .setDisabled(true)
-      );
-
-    new Setting(containerEl)
-      .setName("Outbox Repository Path")
-      .setDesc("Target repository path for outbox uploads (disabled in Phase 1)")
-      .addText((text) =>
-        text
-          .setValue(this.plugin.settings.outboxRepoPath)
-          .setDisabled(true)
       );
 
     const descEl = containerEl.createEl("div");

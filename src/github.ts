@@ -1,18 +1,6 @@
 import { requestUrl } from "obsidian";
 import { RemoteFile } from "./types";
 
-export function base64ToUtf8(base64: string): string {
-  const cleaned = base64.replace(/\s/g, "");
-  const binaryString = atob(cleaned);
-  const len = binaryString.length;
-  const bytes = new Uint8Array(len);
-  for (let i = 0; i < len; i++) {
-    bytes[i] = binaryString.charCodeAt(i);
-  }
-  const decoder = new TextDecoder("utf-8");
-  return decoder.decode(bytes);
-}
-
 export function base64ToArrayBuffer(base64: string): ArrayBuffer {
   const cleaned = base64.replace(/\s/g, "");
   const binaryString = atob(cleaned);
@@ -22,16 +10,6 @@ export function base64ToArrayBuffer(base64: string): ArrayBuffer {
     bytes[i] = binaryString.charCodeAt(i);
   }
   return bytes.buffer;
-}
-
-export function utf8ToBase64(utf8: string): string {
-  const encoder = new TextEncoder();
-  const bytes = encoder.encode(utf8);
-  let binaryString = "";
-  for (let i = 0; i < bytes.length; i++) {
-    binaryString += String.fromCharCode(bytes[i]);
-  }
-  return btoa(binaryString);
 }
 
 export interface ChangedFile {
@@ -224,38 +202,5 @@ export class GitHubClient {
     }
 
     throw new Error(`Unsupported encoding or empty content for blob "${sha}"`);
-  }
-
-  async uploadFile(path: string, content: string, sha?: string): Promise<string> {
-    const encodedPath = path.split("/").map(encodeURIComponent).join("/");
-    const url = `https://api.github.com/repos/${this.repo}/contents/${encodedPath}`;
-    const body: Record<string, any> = {
-      message: `Upload file ${path} via Wiki Sync`,
-      content: utf8ToBase64(content),
-      branch: this.branch,
-    };
-    if (sha) {
-      body.sha = sha;
-    }
-
-    const res = await requestUrl({
-      url,
-      method: "PUT",
-      headers: {
-        ...this.getHeaders(),
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify(body),
-    });
-
-    if (res.status !== 200 && res.status !== 201) {
-      throw new Error(`Failed to upload file "${path}": ${res.status} - ${res.text}`);
-    }
-
-    const shaResult = res.json?.content?.sha;
-    if (!shaResult) {
-      throw new Error(`Invalid response structure for upload file "${path}": ${res.text}`);
-    }
-    return shaResult;
   }
 }

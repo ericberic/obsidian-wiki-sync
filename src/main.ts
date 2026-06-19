@@ -2,13 +2,11 @@ import { Plugin, Notice, debounce } from "obsidian";
 import { WikiSyncSettings, DEFAULT_SETTINGS } from "./types";
 import { GitHubClient } from "./github";
 import { SyncEngine, SyncStatus } from "./sync";
-import { OutboxManager } from "./outbox";
 import { WikiSyncSettingTab } from "./settings";
 
 export default class WikiSyncPlugin extends Plugin {
   settings!: WikiSyncSettings;
   syncEngine!: SyncEngine;
-  outboxManager!: OutboxManager;
   private isSyncing = false;
   private statusBarItem!: HTMLElement;
 
@@ -60,17 +58,7 @@ export default class WikiSyncPlugin extends Plugin {
     }
   }
 
-  onunload(): void {
-    if (this.outboxManager) {
-      this.outboxManager.destroy();
-    }
-  }
-
   private initializeComponents(): void {
-    if (this.outboxManager) {
-      this.outboxManager.destroy();
-    }
-
     const githubClient = new GitHubClient(
       this.settings.repo,
       this.settings.branch,
@@ -83,9 +71,6 @@ export default class WikiSyncPlugin extends Plugin {
       githubClient,
       (status) => this.updateStatusBarText(status)
     );
-
-    this.outboxManager = new OutboxManager(this.app, this.settings);
-    this.outboxManager.watch();
   }
 
   async loadSettings(): Promise<void> {

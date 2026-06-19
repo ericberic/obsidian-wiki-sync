@@ -1,16 +1,16 @@
 import { requestUrl } from "obsidian";
-import { GitHubClient, base64ToUtf8, utf8ToBase64 } from "../github";
+import { GitHubClient } from "../github";
 
 const mockRequestUrl = requestUrl as jest.Mock;
 
-describe("Base64 Helpers", () => {
-  test("UTF-8 safety for encoding and decoding", () => {
-    const text = "Hello World! 🚀 Emojis & Spanish characters: ñ, á, ü";
-    const encoded = utf8ToBase64(text);
-    const decoded = base64ToUtf8(encoded);
-    expect(decoded).toBe(text);
-  });
-});
+function utf8FixtureToBase64(utf8: string): string {
+  const bytes = new TextEncoder().encode(utf8);
+  let binaryString = "";
+  for (let i = 0; i < bytes.length; i++) {
+    binaryString += String.fromCharCode(bytes[i]);
+  }
+  return btoa(binaryString);
+}
 
 describe("GitHubClient", () => {
   let client: GitHubClient;
@@ -121,7 +121,7 @@ describe("GitHubClient", () => {
 
   test("downloadFile() base64 decodes content correctly", async () => {
     const rawContent = "Hello from GitHub! 🌟";
-    const encoded = utf8ToBase64(rawContent);
+    const encoded = utf8FixtureToBase64(rawContent);
 
     mockRequestUrl.mockResolvedValueOnce({
       status: 200,
@@ -198,24 +198,6 @@ describe("GitHubClient", () => {
     );
   });
 
-  test("uploadFile() encodes path segments with special characters", async () => {
-    mockRequestUrl.mockResolvedValueOnce({
-      status: 200,
-      json: {
-        content: {
-          sha: "new-sha",
-        },
-      },
-    });
-
-    await client.uploadFile("wiki/my notes #new/file 1.md", "content", "old-sha");
-    expect(mockRequestUrl).toHaveBeenCalledWith(
-      expect.objectContaining({
-        url: "https://api.github.com/repos/ericberic/obsidian-wiki-sync/contents/wiki/my%20notes%20%23new/file%201.md",
-      })
-    );
-  });
-
   test("getHeadSha() throws on malformed JSON response", async () => {
     mockRequestUrl.mockResolvedValueOnce({
       status: 200,
@@ -231,24 +213,6 @@ describe("GitHubClient", () => {
     });
     const result = await client.getContentsRecursive("wiki");
     expect(result).toEqual([]);
-  });
-
-  test("uploadFile() throws on missing content sha in response", async () => {
-    mockRequestUrl.mockResolvedValueOnce({
-      status: 200,
-      json: {},
-    });
-    await expect(client.uploadFile("wiki/file.md", "content")).rejects.toThrow("Invalid response structure for upload file");
-  });
-
-  test("utf8ToBase64 handles large inputs without stack overflow and correctly encodes", () => {
-    const largeStr = "A".repeat(100000);
-    const encoded = utf8ToBase64(largeStr);
-    expect(encoded).toBe(btoa(largeStr));
-
-    const utf8Str = "🌟 Hello World 🌟".repeat(5000);
-    const encodedUtf8 = utf8ToBase64(utf8Str);
-    expect(base64ToUtf8(encodedUtf8)).toBe(utf8Str);
   });
 
   test("GitHubClient constructor sanitizes repo parameter", () => {
