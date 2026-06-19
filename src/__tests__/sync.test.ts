@@ -592,6 +592,41 @@ describe("SyncEngine", () => {
       await expect(engine.sync()).rejects.toThrow('Cannot overwrite non-empty folder at "colliding.md" with a file.');
       expect(mockVault.trash).not.toHaveBeenCalled();
     });
+
+    test("synchronizes concurrent folder creation using folderPromises to prevent race conditions", async () => {
+      let activeCalls = 0;
+      let maxActiveCalls = 0;
+      const deferreds: (() => void)[] = [];
+
+      mockVault.createFolder.mockImplementation(async () => {
+        activeCalls++;
+        maxActiveCalls = Math.max(maxActiveCalls, activeCalls);
+        await new Promise<void>((resolve) => {
+          deferreds.push(resolve);
+        });
+        activeCalls--;
+      });
+
+      mockVault.getAbstractFileByPath.mockReturnValue(null);
+
+      // Trigger two concurrent folder creation tasks for the exact same path
+      const promise1 = (engine as any).ensureFolderExists("shared-folder/file1.md");
+      const promise2 = (engine as any).ensureFolderExists("shared-folder/file2.md");
+
+      // Give event loop ticks to start both
+      await new Promise((resolve) => setTimeout(resolve, 10));
+
+      // Under the hood, createFolder("shared-folder") should be called only once
+      expect(mockVault.createFolder).toHaveBeenCalledTimes(1);
+      expect(maxActiveCalls).toBe(1);
+
+      // Resolve the folder creation
+      deferreds.forEach((resolve) => resolve());
+
+      await Promise.all([promise1, promise2]);
+
+      expect(mockVault.createFolder).toHaveBeenCalledTimes(1);
+    });
   });
 
   describe("Parallel Execution error handling", () => {
