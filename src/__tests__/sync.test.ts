@@ -65,6 +65,11 @@ describe("SyncEngine", () => {
       expect(engine.isExcluded("raw/nested/note.md")).toBe(true);
     });
 
+    test("excludes paths case-insensitively", () => {
+      expect(engine.isExcluded("Incoming")).toBe(true);
+      expect(engine.isExcluded("RAW/nested.md")).toBe(true);
+    });
+
     test("does not exclude partial segment matches", () => {
       expect(engine.isExcluded("incoming-notes.md")).toBe(false);
       expect(engine.isExcluded("raw-file.md")).toBe(false);
@@ -151,7 +156,7 @@ describe("SyncEngine", () => {
       mockGithub.downloadFile.mockResolvedValue("Index Content");
 
       const mockIndexFile = Object.create(TFile.prototype);
-      mockIndexFile.path = "index.md";
+      mockIndexFile.path = "Index.md";
 
       const mockOrphanedFile = Object.create(TFile.prototype);
       mockOrphanedFile.path = "orphaned.md";

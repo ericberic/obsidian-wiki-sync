@@ -89,7 +89,7 @@ export class WikiSyncSettingTab extends PluginSettingTab {
           .setValue(String(this.plugin.settings.autoSyncIntervalMinutes))
           .onChange(async (value) => {
             const num = parseInt(value, 10);
-            this.plugin.settings.autoSyncIntervalMinutes = isNaN(num) ? 0 : num;
+            this.plugin.settings.autoSyncIntervalMinutes = isNaN(num) ? 0 : Math.max(0, num);
             this.plugin.debouncedSaveSettings();
           })
       );

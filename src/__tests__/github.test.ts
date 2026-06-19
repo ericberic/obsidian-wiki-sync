@@ -134,4 +134,17 @@ describe("GitHubClient", () => {
     const content = await client.downloadFile("wiki/index.md");
     expect(content).toBe(rawContent);
   });
+
+  test("downloadFile() successfully handles empty content", async () => {
+    mockRequestUrl.mockResolvedValueOnce({
+      status: 200,
+      json: {
+        content: "",
+        encoding: "base64",
+      },
+    });
+
+    const content = await client.downloadFile("wiki/empty.md");
+    expect(content).toBe("");
+  });
 });

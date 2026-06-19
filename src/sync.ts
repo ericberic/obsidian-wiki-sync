@@ -27,9 +27,9 @@ export class SyncEngine {
   }
 
   isExcluded(vaultPath: string): boolean {
-    const cleanPath = vaultPath.replace(/^\//, "").replace(/\/$/, "");
+    const cleanPath = vaultPath.replace(/^\//, "").replace(/\/$/, "").toLowerCase();
     return this.settings.excludedPaths.some((entry) => {
-      const cleanEntry = entry.trim().replace(/^\//, "").replace(/\/$/, "");
+      const cleanEntry = entry.trim().replace(/^\//, "").replace(/\/$/, "").toLowerCase();
       if (!cleanEntry) return false;
       return cleanPath === cleanEntry || cleanPath.startsWith(cleanEntry + "/");
     });
@@ -54,7 +54,14 @@ export class SyncEngine {
       currentPath = currentPath ? `${currentPath}/${parts[i]}` : parts[i];
       const folder = this.app.vault.getAbstractFileByPath(currentPath);
       if (!folder) {
-        await this.app.vault.createFolder(currentPath);
+        try {
+          await this.app.vault.createFolder(currentPath);
+        } catch (err) {
+          // Ignore error if the folder was created concurrently by another promise
+          if (!this.app.vault.getAbstractFileByPath(currentPath)) {
+            throw err;
+          }
+        }
       }
     }
   }
@@ -140,14 +147,14 @@ export class SyncEngine {
     });
 
     // Prune orphaned local files
-    const remoteVaultPaths = new Set(filtered.map((f) => this.getVaultPath(f.path)));
+    const remoteVaultPaths = new Set(filtered.map((f) => this.getVaultPath(f.path).toLowerCase()));
     const localFiles = this.app.vault.getFiles();
     for (const localFile of localFiles) {
       const vaultPath = localFile.path;
       if (this.isExcluded(vaultPath)) {
         continue;
       }
-      if (!remoteVaultPaths.has(vaultPath)) {
+      if (!remoteVaultPaths.has(vaultPath.toLowerCase())) {
         await this.app.vault.trash(localFile, true);
       }
     }

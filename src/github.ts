@@ -189,7 +189,7 @@ export class GitHubClient {
       throw new Error(`Failed to download file "${path}": ${res.status} - ${res.text}`);
     }
 
-    if (res.json.encoding === "base64" && res.json.content) {
+    if (res.json.encoding === "base64" && typeof res.json.content === "string") {
       return base64ToUtf8(res.json.content);
     }
 
