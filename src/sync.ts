@@ -108,6 +108,7 @@ export class SyncEngine {
         files = tree;
       }
     } catch (err) {
+      console.warn("Failed to fetch git tree, falling back to recursive contents API:", err);
       // If recursive tree fetch fails, attempt recursive contents fallback
       files = await this.github.getContentsRecursive(this.settings.repoPath);
     }
@@ -147,9 +148,11 @@ export class SyncEngine {
       if (existingFile) {
         if (existingFile instanceof TFile) {
           await this.app.vault.modifyBinary(existingFile, content);
-        } else {
+        } else if (existingFile instanceof TFolder && existingFile.children.length === 0) {
           await this.app.vault.trash(existingFile, true);
           await this.app.vault.createBinary(vaultPath, content);
+        } else {
+          throw new Error(`Cannot overwrite non-empty folder at "${vaultPath}" with a file.`);
         }
       } else {
         await this.app.vault.createBinary(vaultPath, content);
@@ -166,9 +169,11 @@ export class SyncEngine {
       if (existingFile) {
         if (existingFile instanceof TFile) {
           await this.app.vault.modifyBinary(existingFile, content);
-        } else {
+        } else if (existingFile instanceof TFolder && existingFile.children.length === 0) {
           await this.app.vault.trash(existingFile, true);
           await this.app.vault.createBinary(vaultPath, content);
+        } else {
+          throw new Error(`Cannot overwrite non-empty folder at "${vaultPath}" with a file.`);
         }
       } else {
         await this.app.vault.createBinary(vaultPath, content);
@@ -176,7 +181,7 @@ export class SyncEngine {
     });
 
     // Prune orphaned local files
-    if (this.settings.pruneOrphanedFiles) {
+    if (this.settings.pruneOrphanedFiles && filtered.length > 0) {
       const remoteVaultPaths = new Set(filtered.map((f) => this.getVaultPath(f.path).toLowerCase()));
       const localFiles = this.app.vault.getFiles();
       for (const localFile of localFiles) {
@@ -245,9 +250,11 @@ export class SyncEngine {
         if (existingFile) {
           if (existingFile instanceof TFile) {
             await this.app.vault.modifyBinary(existingFile, content);
-          } else {
+          } else if (existingFile instanceof TFolder && existingFile.children.length === 0) {
             await this.app.vault.trash(existingFile, true);
             await this.app.vault.createBinary(vaultPath, content);
+          } else {
+            throw new Error(`Cannot overwrite non-empty folder at "${vaultPath}" with a file.`);
           }
         } else {
           await this.app.vault.createBinary(vaultPath, content);
@@ -290,6 +297,7 @@ export class SyncEngine {
   ): Promise<void> {
     const queue = [...items];
     let hasError = false;
+    let firstError: any = null;
     const workers = Array(Math.min(limit, queue.length)).fill(null).map(async () => {
       while (queue.length > 0 && !hasError) {
         const item = queue.shift();
@@ -298,11 +306,16 @@ export class SyncEngine {
             await fn(item);
           } catch (err) {
             hasError = true;
-            throw err;
+            if (!firstError) {
+              firstError = err;
+            }
           }
         }
       }
     });
     await Promise.all(workers);
+    if (firstError) {
+      throw firstError;
+    }
   }
 }

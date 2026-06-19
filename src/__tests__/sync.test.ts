@@ -309,6 +309,23 @@ describe("SyncEngine", () => {
       expect(mockVault.createBinary).not.toHaveBeenCalledWith("outside.md", anyArrayBuffer);
       expect(mockVault.createBinary).not.toHaveBeenCalledWith("other-wiki/other.md", anyArrayBuffer);
     });
+
+    test("safety guard: skips pruning when no remote files are found to prevent vault wipe", async () => {
+      settings.pruneOrphanedFiles = true;
+      mockGithub.getHeadSha.mockResolvedValue("head-sha-123");
+      mockGithub.getTree.mockResolvedValue({
+        truncated: false,
+        tree: [], // Empty remote tree
+      });
+
+      const mockLocalFile = Object.create(TFile.prototype);
+      mockLocalFile.path = "local.md";
+      mockVault.getFiles.mockReturnValue([mockLocalFile]);
+
+      await engine.sync();
+
+      expect(mockVault.trash).not.toHaveBeenCalled();
+    });
   });
 
   describe("Incremental Pull", () => {
@@ -555,6 +572,26 @@ describe("SyncEngine", () => {
       expect(mockVault.createFolder).toHaveBeenCalledWith("nested");
       expect(mockVault.createBinary).toHaveBeenCalledWith("nested/file.md", anyArrayBuffer);
     });
+
+    test("folder/file collision: refuses to overwrite non-empty folder with a file", async () => {
+      settings.lastSyncedSha = "old-sha"; // Ensure incremental pull
+      mockGithub.getHeadSha.mockResolvedValue("new-sha");
+      mockGithub.getChangedFiles.mockResolvedValue([
+        { path: "wiki/colliding.md", status: "added", sha: "sha-col" },
+      ]);
+      mockGithub.downloadFile.mockResolvedValue(new TextEncoder().encode("File content").buffer);
+
+      const mockFolder = Object.create(TFolder.prototype);
+      mockFolder.path = "colliding.md";
+      mockFolder.children = [Object.create(TFile.prototype)]; // non-empty
+      mockVault.getAbstractFileByPath.mockImplementation((path: string) => {
+        if (path === "colliding.md") return mockFolder;
+        return null;
+      });
+
+      await expect(engine.sync()).rejects.toThrow('Cannot overwrite non-empty folder at "colliding.md" with a file.');
+      expect(mockVault.trash).not.toHaveBeenCalled();
+    });
   });
 
   describe("Parallel Execution error handling", () => {
@@ -584,6 +621,25 @@ describe("SyncEngine", () => {
 
       // Verify that not all 15 files were attempted to be downloaded (since concurrency limit is 5, so at most 5 started, but definitely not all 15)
       expect(mockGithub.downloadFile.mock.calls.length).toBeLessThan(15);
+    });
+
+    test("parallelLimit collects first error and avoids unhandled rejections when multiple fail", async () => {
+      mockGithub.getHeadSha.mockResolvedValue("head-sha-123");
+      
+      mockGithub.getTree.mockResolvedValue({
+        truncated: false,
+        tree: [
+          { path: "wiki/file0.md", type: "blob" as const, sha: "sha-0" },
+          { path: "wiki/file1.md", type: "blob" as const, sha: "sha-1" },
+        ],
+      });
+
+      // Both fail
+      mockGithub.downloadFile.mockImplementation(async (sha: string) => {
+        throw new Error(`Download failed for ${sha}`);
+      });
+
+      await expect(engine.sync()).rejects.toThrow("Download failed for sha-0");
     });
   });
 });

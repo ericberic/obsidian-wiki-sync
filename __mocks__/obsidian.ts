@@ -20,7 +20,17 @@ export class TAbstractFile {
 }
 
 export class TFile extends TAbstractFile {}
-export class TFolder extends TAbstractFile {}
+export class TFolder extends TAbstractFile {
+  get children(): TAbstractFile[] {
+    if (!(this as any)._children) {
+      (this as any)._children = [];
+    }
+    return (this as any)._children;
+  }
+  set children(val: TAbstractFile[]) {
+    (this as any)._children = val;
+  }
+}
 
 export class Plugin {
   constructor(public app: any, public manifest: any) {}
