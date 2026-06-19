@@ -21,4 +21,8 @@ export class OutboxManager {
   flush(): void {
     // Stubbed: No action for Phase 1
   }
+
+  destroy(): void {
+    // Stubbed: No action for Phase 1
+  }
 }

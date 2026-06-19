@@ -29,6 +29,12 @@ describe("SyncEngine", () => {
           mockVault.modify.mock.calls[index][1] = new TextDecoder().decode(data);
         }
       }),
+      createBinary: jest.fn().mockImplementation(async (path: string, data: any) => {
+        return mockVault.create(path, data);
+      }),
+      modifyBinary: jest.fn().mockImplementation(async (file: any, data: any) => {
+        return mockVault.modify(file, data);
+      }),
       trash: jest.fn().mockResolvedValue(undefined),
       getAbstractFileByPath: jest.fn().mockReturnValue(null),
       createFolder: jest.fn().mockResolvedValue(undefined),
@@ -305,5 +311,37 @@ describe("SyncEngine", () => {
       expect(mockVault.trash).toHaveBeenCalledWith(mockFolderObj, true);
       expect(mockVault.create).toHaveBeenCalledWith("page.md", "Page Content");
     });
+
+    test("falls back to full pull if getChangedFiles fails (history rewrite)", async () => {
+      mockGithub.getHeadSha.mockResolvedValue("new-sha");
+      mockGithub.getChangedFiles.mockRejectedValue(new Error("Commit not found"));
+
+      // Setup first pull mock returns
+      mockGithub.getTree.mockResolvedValue({
+        truncated: false,
+        tree: [{ path: "wiki/index.md", type: "blob", sha: "sha-idx" }],
+      });
+      mockGithub.downloadFile.mockResolvedValue(new TextEncoder().encode("Index Content").buffer);
+
+      await engine.sync();
+
+      expect(mockGithub.getTree).toHaveBeenCalledWith("new-sha", true);
+      expect(mockVault.create).toHaveBeenCalledWith("index.md", "Index Content");
+    });
+  });
+
+  test("ensureFolderExists trashes a conflicting file and creates folder", async () => {
+    // Set up a mock file existing at "notes" instead of a folder
+    const mockFileObj = Object.create(TFile.prototype);
+    mockFileObj.path = "notes";
+    mockVault.getAbstractFileByPath.mockImplementation((path: string) => {
+      if (path === "notes") return mockFileObj;
+      return null;
+    });
+
+    await (engine as any).ensureFolderExists("notes/page.md");
+
+    expect(mockVault.trash).toHaveBeenCalledWith(mockFileObj, true);
+    expect(mockVault.createFolder).toHaveBeenCalledWith("notes");
   });
 });

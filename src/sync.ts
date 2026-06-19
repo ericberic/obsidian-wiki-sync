@@ -1,4 +1,4 @@
-import { App, TFile } from "obsidian";
+import { App, TFile, TFolder } from "obsidian";
 import { WikiSyncSettings, RemoteFile } from "./types";
 import { GitHubClient } from "./github";
 
@@ -53,7 +53,10 @@ export class SyncEngine {
     for (let i = 0; i < parts.length - 1; i++) {
       currentPath = currentPath ? `${currentPath}/${parts[i]}` : parts[i];
       const folder = this.app.vault.getAbstractFileByPath(currentPath);
-      if (!folder) {
+      if (folder && !(folder instanceof TFolder)) {
+        await this.app.vault.trash(folder, true);
+        await this.app.vault.createFolder(currentPath);
+      } else if (!folder) {
         try {
           await this.app.vault.createFolder(currentPath);
         } catch (err) {
@@ -123,13 +126,13 @@ export class SyncEngine {
       const existingFile = this.app.vault.getAbstractFileByPath(vaultPath);
       if (existingFile) {
         if (existingFile instanceof TFile) {
-          await this.app.vault.modify(existingFile, content as any);
+          await this.app.vault.modifyBinary(existingFile, content);
         } else {
           await this.app.vault.trash(existingFile, true);
-          await this.app.vault.create(vaultPath, content as any);
+          await this.app.vault.createBinary(vaultPath, content);
         }
       } else {
-        await this.app.vault.create(vaultPath, content as any);
+        await this.app.vault.createBinary(vaultPath, content);
       }
     }
 
@@ -142,13 +145,13 @@ export class SyncEngine {
       const existingFile = this.app.vault.getAbstractFileByPath(vaultPath);
       if (existingFile) {
         if (existingFile instanceof TFile) {
-          await this.app.vault.modify(existingFile, content as any);
+          await this.app.vault.modifyBinary(existingFile, content);
         } else {
           await this.app.vault.trash(existingFile, true);
-          await this.app.vault.create(vaultPath, content as any);
+          await this.app.vault.createBinary(vaultPath, content);
         }
       } else {
-        await this.app.vault.create(vaultPath, content as any);
+        await this.app.vault.createBinary(vaultPath, content);
       }
     });
 
@@ -178,10 +181,17 @@ export class SyncEngine {
       return;
     }
 
-    const changedFiles = await this.github.getChangedFiles(
-      this.settings.lastSyncedSha,
-      headSha
-    );
+    let changedFiles;
+    try {
+      changedFiles = await this.github.getChangedFiles(
+        this.settings.lastSyncedSha,
+        headSha
+      );
+    } catch (err) {
+      // Fallback to firstPull if incremental sync fails (e.g. force-push/history rewrite)
+      await this.firstPull(headSha);
+      return;
+    }
 
     // 300-file cap: fallback to first pull if Compare API limits hit
     if (changedFiles.length >= 300) {
@@ -216,13 +226,13 @@ export class SyncEngine {
         const existingFile = this.app.vault.getAbstractFileByPath(vaultPath);
         if (existingFile) {
           if (existingFile instanceof TFile) {
-            await this.app.vault.modify(existingFile, content as any);
+            await this.app.vault.modifyBinary(existingFile, content);
           } else {
             await this.app.vault.trash(existingFile, true);
-            await this.app.vault.create(vaultPath, content as any);
+            await this.app.vault.createBinary(vaultPath, content);
           }
         } else {
-          await this.app.vault.create(vaultPath, content as any);
+          await this.app.vault.createBinary(vaultPath, content);
         }
       }
     }
@@ -260,16 +270,15 @@ export class SyncEngine {
     limit: number,
     fn: (item: T) => Promise<void>
   ): Promise<void> {
-    const executing = new Set<Promise<void>>();
-    for (const item of items) {
-      const p = Promise.resolve().then(() => fn(item));
-      executing.add(p);
-      const clean = () => executing.delete(p);
-      p.then(clean, clean);
-      if (executing.size >= limit) {
-        await Promise.race(executing);
+    const queue = [...items];
+    const workers = Array(Math.min(limit, queue.length)).fill(null).map(async () => {
+      while (queue.length > 0) {
+        const item = queue.shift();
+        if (item !== undefined) {
+          await fn(item);
+        }
       }
-    }
-    await Promise.all(executing);
+    });
+    await Promise.all(workers);
   }
 }

@@ -61,6 +61,10 @@ export default class WikiSyncPlugin extends Plugin {
   }
 
   private initializeComponents(): void {
+    if (this.outboxManager) {
+      this.outboxManager.destroy();
+    }
+
     const githubClient = new GitHubClient(
       this.settings.repo,
       this.settings.branch,
