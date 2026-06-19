@@ -5,7 +5,7 @@ export interface WikiSyncSettings {
   githubPat: string;
   lastSyncedSha: string;            // internal, not shown in UI
   syncOnOpen: boolean;              // default: true
-  autoSyncIntervalMinutes: number;  // default: 30, 0 = disabled
+  autoSyncIntervalMinutes: number;  // default: 0 (disabled)
   excludedPaths: string[];          // default: ["incoming", "_outbox", "raw"]
   outboxEnabled: boolean;           // default: false (Phase 2)
   outboxVaultPath: string;          // default: "_outbox"
@@ -19,7 +19,7 @@ export const DEFAULT_SETTINGS: WikiSyncSettings = {
   githubPat: "",
   lastSyncedSha: "",
   syncOnOpen: true,
-  autoSyncIntervalMinutes: 30,
+  autoSyncIntervalMinutes: 0,
   excludedPaths: ["incoming", "_outbox", "raw"],
   outboxEnabled: false,
   outboxVaultPath: "_outbox",
