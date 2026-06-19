@@ -11,7 +11,7 @@ export default class WikiSyncPlugin extends Plugin {
   outboxManager!: OutboxManager;
   private isSyncing = false;
   private statusBarItem!: HTMLElement;
-  private lastSyncTimestamp = Date.now();
+
 
   debouncedSaveSettings = debounce(async () => {
     await this.saveSettings();
@@ -102,7 +102,8 @@ export default class WikiSyncPlugin extends Plugin {
     const intervalMinutes = this.settings.autoSyncIntervalMinutes;
     if (intervalMinutes > 0) {
       const now = Date.now();
-      if (now - this.lastSyncTimestamp >= intervalMinutes * 60 * 1000) {
+      const lastSync = this.settings.lastSyncTimestamp || 0;
+      if (now - lastSync >= intervalMinutes * 60 * 1000) {
         this.runSync(true);
       }
     }
@@ -132,14 +133,17 @@ export default class WikiSyncPlugin extends Plugin {
 
     try {
       await this.syncEngine.sync();
-      this.lastSyncTimestamp = Date.now();
+      this.settings.lastSyncTimestamp = Date.now();
+      await this.saveData(this.settings);
       if (!isBackground) {
         new Notice("Wiki Sync: Sync complete!");
       }
     } catch (err: any) {
       console.error("Wiki Sync Error:", err);
       this.statusBarItem.setText("Wiki Sync: Sync failed");
-      new Notice(`Wiki Sync failed: ${err.message || err}`);
+      if (!isBackground) {
+        new Notice(`Wiki Sync failed: ${err.message || err}`);
+      }
     } finally {
       this.isSyncing = false;
     }

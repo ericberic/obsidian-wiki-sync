@@ -11,6 +11,7 @@ export interface WikiSyncSettings {
   outboxEnabled: boolean;           // default: false (Phase 2)
   outboxVaultPath: string;          // default: "_outbox"
   outboxRepoPath: string;           // default: "incoming"
+  lastSyncTimestamp?: number;        // default: 0
 }
 
 export const DEFAULT_SETTINGS: WikiSyncSettings = {
@@ -25,7 +26,8 @@ export const DEFAULT_SETTINGS: WikiSyncSettings = {
   pruneOrphanedFiles: false,
   outboxEnabled: false,
   outboxVaultPath: "_outbox",
-  outboxRepoPath: "incoming"
+  outboxRepoPath: "incoming",
+  lastSyncTimestamp: 0
 };
 
 export interface RemoteFile {
