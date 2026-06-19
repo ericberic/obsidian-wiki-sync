@@ -111,6 +111,18 @@ export class WikiSyncSettingTab extends PluginSettingTab {
       );
 
     new Setting(containerEl)
+      .setName("Prune Orphaned Files")
+      .setDesc("Delete local files in the vault that do not exist in the remote repository. WARNING: This can delete personal notes if they are not in the repository or excluded paths.")
+      .addToggle((toggle) =>
+        toggle
+          .setValue(this.plugin.settings.pruneOrphanedFiles)
+          .onChange(async (value) => {
+            this.plugin.settings.pruneOrphanedFiles = value;
+            await this.plugin.saveSettings();
+          })
+      );
+
+    new Setting(containerEl)
       .setName("Reset Sync State")
       .setDesc("Clear the cached last synced commit SHA. The next sync will run a full first pull.")
       .addButton((button) =>

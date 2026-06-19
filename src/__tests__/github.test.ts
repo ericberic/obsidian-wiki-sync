@@ -131,8 +131,14 @@ describe("GitHubClient", () => {
       },
     });
 
-    const content = await client.downloadFile("wiki/index.md");
+    const content = await client.downloadFile("sha-index");
     expect(content).toBe(rawContent);
+    expect(mockRequestUrl).toHaveBeenCalledWith(
+      expect.objectContaining({
+        url: "https://api.github.com/repos/ericberic/obsidian-wiki-sync/git/blobs/sha-index",
+        method: "GET",
+      })
+    );
   });
 
   test("downloadFile() successfully handles empty content", async () => {
@@ -144,7 +150,13 @@ describe("GitHubClient", () => {
       },
     });
 
-    const content = await client.downloadFile("wiki/empty.md");
+    const content = await client.downloadFile("sha-empty");
     expect(content).toBe("");
+    expect(mockRequestUrl).toHaveBeenCalledWith(
+      expect.objectContaining({
+        url: "https://api.github.com/repos/ericberic/obsidian-wiki-sync/git/blobs/sha-empty",
+        method: "GET",
+      })
+    );
   });
 });

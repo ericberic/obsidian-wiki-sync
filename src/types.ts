@@ -7,6 +7,7 @@ export interface WikiSyncSettings {
   syncOnOpen: boolean;              // default: true
   autoSyncIntervalMinutes: number;  // default: 0 (disabled)
   excludedPaths: string[];          // default: ["incoming", "_outbox", "raw"]
+  pruneOrphanedFiles: boolean;      // default: false
   outboxEnabled: boolean;           // default: false (Phase 2)
   outboxVaultPath: string;          // default: "_outbox"
   outboxRepoPath: string;           // default: "incoming"
@@ -21,6 +22,7 @@ export const DEFAULT_SETTINGS: WikiSyncSettings = {
   syncOnOpen: true,
   autoSyncIntervalMinutes: 0,
   excludedPaths: ["incoming", "_outbox", "raw"],
+  pruneOrphanedFiles: false,
   outboxEnabled: false,
   outboxVaultPath: "_outbox",
   outboxRepoPath: "incoming"

@@ -38,6 +38,7 @@ describe("SyncEngine", () => {
       syncOnOpen: true,
       autoSyncIntervalMinutes: 30,
       excludedPaths: ["incoming", "_outbox", "raw"],
+      pruneOrphanedFiles: false,
       outboxEnabled: false,
       outboxVaultPath: "_outbox",
       outboxRepoPath: "incoming",
@@ -92,10 +93,10 @@ describe("SyncEngine", () => {
           { path: "wiki/notes/page1.md", type: "blob", sha: "sha-p1" },
         ],
       });
-      mockGithub.downloadFile.mockImplementation(async (path: string) => {
-        if (path === "wiki/index.md") return "Index Content";
-        if (path === "wiki/notes/page1.md") return "Page 1 Content";
-        if (path === "wiki/resources/image.png") return "Image Binary";
+      mockGithub.downloadFile.mockImplementation(async (sha: string) => {
+        if (sha === "sha-idx") return "Index Content";
+        if (sha === "sha-p1") return "Page 1 Content";
+        if (sha === "sha-img") return "Image Binary";
         return "";
       });
 
@@ -145,7 +146,8 @@ describe("SyncEngine", () => {
       expect(mockVault.create).toHaveBeenCalledWith("index.md", "Index Content");
     });
 
-    test("prunes orphaned local files in full pull", async () => {
+    test("prunes orphaned local files in full pull when pruneOrphanedFiles is enabled", async () => {
+      settings.pruneOrphanedFiles = true;
       mockGithub.getHeadSha.mockResolvedValue("head-sha-123");
       mockGithub.getTree.mockResolvedValue({
         truncated: false,
@@ -175,6 +177,33 @@ describe("SyncEngine", () => {
       expect(mockVault.trash).toHaveBeenCalledWith(mockOrphanedFile, true);
       expect(mockVault.trash).not.toHaveBeenCalledWith(mockIndexFile, true);
       expect(mockVault.trash).not.toHaveBeenCalledWith(mockExcludedFile, true);
+    });
+
+    test("skips pruning orphaned local files in full pull when pruneOrphanedFiles is disabled", async () => {
+      settings.pruneOrphanedFiles = false;
+      mockGithub.getHeadSha.mockResolvedValue("head-sha-123");
+      mockGithub.getTree.mockResolvedValue({
+        truncated: false,
+        tree: [
+          { path: "wiki/index.md", type: "blob", sha: "sha-idx" },
+        ],
+      });
+      mockGithub.downloadFile.mockResolvedValue("Index Content");
+
+      const mockIndexFile = Object.create(TFile.prototype);
+      mockIndexFile.path = "Index.md";
+
+      const mockOrphanedFile = Object.create(TFile.prototype);
+      mockOrphanedFile.path = "orphaned.md";
+
+      mockVault.getFiles.mockReturnValue([
+        mockIndexFile,
+        mockOrphanedFile,
+      ]);
+
+      await engine.firstPull("head-sha-123");
+
+      expect(mockVault.trash).not.toHaveBeenCalled();
     });
   });
 
@@ -248,6 +277,22 @@ describe("SyncEngine", () => {
 
       expect(mockGithub.getTree).toHaveBeenCalledWith("new-sha", true);
       expect(mockVault.create).toHaveBeenCalledWith("index.md", "Index Content");
+    });
+
+    test("replaces folder with file if there is a type mismatch in incremental pull", async () => {
+      mockGithub.getHeadSha.mockResolvedValue("new-sha");
+      mockGithub.getChangedFiles.mockResolvedValue([
+        { path: "wiki/page.md", status: "modified", sha: "sha-page" },
+      ]);
+      mockGithub.downloadFile.mockResolvedValue("Page Content");
+
+      const mockFolderObj = { path: "page.md" }; // Not an instance of TFile
+      mockVault.getAbstractFileByPath.mockReturnValue(mockFolderObj);
+
+      await engine.sync();
+
+      expect(mockVault.trash).toHaveBeenCalledWith(mockFolderObj, true);
+      expect(mockVault.create).toHaveBeenCalledWith("page.md", "Page Content");
     });
   });
 });

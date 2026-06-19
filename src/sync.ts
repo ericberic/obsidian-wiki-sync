@@ -117,13 +117,16 @@ export class SyncEngine {
     // Download and modify index.md files sequentially
     for (const file of indexFiles) {
       const vaultPath = this.getVaultPath(file.path);
-      const content = await this.github.downloadFile(file.path);
+      const content = await this.github.downloadFile(file.sha);
       await this.ensureFolderExists(vaultPath);
 
       const existingFile = this.app.vault.getAbstractFileByPath(vaultPath);
       if (existingFile) {
         if (existingFile instanceof TFile) {
           await this.app.vault.modify(existingFile, content);
+        } else {
+          await this.app.vault.trash(existingFile, true);
+          await this.app.vault.create(vaultPath, content);
         }
       } else {
         await this.app.vault.create(vaultPath, content);
@@ -133,13 +136,16 @@ export class SyncEngine {
     // Download other files in parallel (concurrency limit = 5)
     await this.parallelLimit(otherFiles, 5, async (file) => {
       const vaultPath = this.getVaultPath(file.path);
-      const content = await this.github.downloadFile(file.path);
+      const content = await this.github.downloadFile(file.sha);
       await this.ensureFolderExists(vaultPath);
 
       const existingFile = this.app.vault.getAbstractFileByPath(vaultPath);
       if (existingFile) {
         if (existingFile instanceof TFile) {
           await this.app.vault.modify(existingFile, content);
+        } else {
+          await this.app.vault.trash(existingFile, true);
+          await this.app.vault.create(vaultPath, content);
         }
       } else {
         await this.app.vault.create(vaultPath, content);
@@ -147,15 +153,17 @@ export class SyncEngine {
     });
 
     // Prune orphaned local files
-    const remoteVaultPaths = new Set(filtered.map((f) => this.getVaultPath(f.path).toLowerCase()));
-    const localFiles = this.app.vault.getFiles();
-    for (const localFile of localFiles) {
-      const vaultPath = localFile.path;
-      if (this.isExcluded(vaultPath)) {
-        continue;
-      }
-      if (!remoteVaultPaths.has(vaultPath.toLowerCase())) {
-        await this.app.vault.trash(localFile, true);
+    if (this.settings.pruneOrphanedFiles) {
+      const remoteVaultPaths = new Set(filtered.map((f) => this.getVaultPath(f.path).toLowerCase()));
+      const localFiles = this.app.vault.getFiles();
+      for (const localFile of localFiles) {
+        const vaultPath = localFile.path;
+        if (this.isExcluded(vaultPath)) {
+          continue;
+        }
+        if (!remoteVaultPaths.has(vaultPath.toLowerCase())) {
+          await this.app.vault.trash(localFile, true);
+        }
       }
     }
 
@@ -202,13 +210,16 @@ export class SyncEngine {
         }
       } else {
         // added or modified
-        const content = await this.github.downloadFile(change.path);
+        const content = await this.github.downloadFile(change.sha);
         await this.ensureFolderExists(vaultPath);
 
         const existingFile = this.app.vault.getAbstractFileByPath(vaultPath);
         if (existingFile) {
           if (existingFile instanceof TFile) {
             await this.app.vault.modify(existingFile, content);
+          } else {
+            await this.app.vault.trash(existingFile, true);
+            await this.app.vault.create(vaultPath, content);
           }
         } else {
           await this.app.vault.create(vaultPath, content);

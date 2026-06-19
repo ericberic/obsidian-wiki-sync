@@ -177,8 +177,8 @@ export class GitHubClient {
     return changedFiles;
   }
 
-  async downloadFile(path: string): Promise<string> {
-    const url = `https://api.github.com/repos/${this.repo}/contents/${path}?ref=${this.branch}`;
+  async downloadFile(sha: string): Promise<string> {
+    const url = `https://api.github.com/repos/${this.repo}/git/blobs/${sha}`;
     const res = await requestUrl({
       url,
       method: "GET",
@@ -186,14 +186,14 @@ export class GitHubClient {
     });
 
     if (res.status !== 200) {
-      throw new Error(`Failed to download file "${path}": ${res.status} - ${res.text}`);
+      throw new Error(`Failed to download blob "${sha}": ${res.status} - ${res.text}`);
     }
 
     if (res.json.encoding === "base64" && typeof res.json.content === "string") {
       return base64ToUtf8(res.json.content);
     }
 
-    throw new Error(`Unsupported encoding or empty content for file "${path}"`);
+    throw new Error(`Unsupported encoding or empty content for blob "${sha}"`);
   }
 
   async uploadFile(path: string, content: string, sha?: string): Promise<string> {

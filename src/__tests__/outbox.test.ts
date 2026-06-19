@@ -18,6 +18,7 @@ describe("OutboxManager Stub", () => {
       syncOnOpen: true,
       autoSyncIntervalMinutes: 30,
       excludedPaths: ["incoming", "_outbox", "raw"],
+      pruneOrphanedFiles: false,
       outboxEnabled: false,
       outboxVaultPath: "_outbox",
       outboxRepoPath: "incoming",
