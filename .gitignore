@@ -144,3 +144,6 @@ vite.config.ts.timestamp-*
 
 # Claude Code worktrees
 .claude/worktrees/
+
+# Build outputs
+main.js

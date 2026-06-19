@@ -1,0 +1,10 @@
+{
+  "id": "obsidian-wiki-sync",
+  "name": "Wiki Sync",
+  "version": "1.0.0",
+  "minAppVersion": "1.5.0",
+  "description": "Unidirectional pull-only sync from GitHub to Obsidian",
+  "author": "ericberic",
+  "authorUrl": "https://github.com/ericberic",
+  "isDesktopOnly": false
+}

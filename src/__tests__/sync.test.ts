@@ -1,0 +1,387 @@
+import { App, TFile, TFolder } from "obsidian";
+import { SyncEngine } from "../sync";
+import { WikiSyncSettings } from "../types";
+import { GitHubClient } from "../github";
+
+jest.mock("../github");
+
+describe("SyncEngine", () => {
+  let mockApp: any;
+  let mockVault: any;
+  let settings: WikiSyncSettings;
+  let mockGithub: jest.Mocked<GitHubClient>;
+  let engine: SyncEngine;
+  let mockOnStatusUpdate: jest.Mock;
+  let filesByPath: Map<string, any>;
+  let foldersByPath: Map<string, any>;
+
+  const isArrayBuffer = (data: any) =>
+    data instanceof ArrayBuffer ||
+    Object.prototype.toString.call(data) === "[object ArrayBuffer]";
+
+  const anyArrayBuffer = {
+    asymmetricMatch: (actual: any) => isArrayBuffer(actual),
+    toString: () => "ArrayBuffer",
+  };
+
+  const toArrayBuffer = (content: string) =>
+    new TextEncoder().encode(content).buffer;
+
+  function makeFile(path: string) {
+    const file = Object.create(TFile.prototype);
+    file.path = path;
+    file.name = path.split("/").pop() || path;
+    return file;
+  }
+
+  function makeFolder(path: string) {
+    const folder = Object.create(TFolder.prototype);
+    folder.path = path;
+    folder.name = path.split("/").pop() || path;
+    folder.children = [];
+    return folder;
+  }
+
+  function addFile(path: string) {
+    const file = makeFile(path);
+    filesByPath.set(path, file);
+    return file;
+  }
+
+  function addFolder(path: string) {
+    const folder = makeFolder(path);
+    foldersByPath.set(path, folder);
+    return folder;
+  }
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    filesByPath = new Map();
+    foldersByPath = new Map();
+
+    mockVault = {
+      create: jest.fn().mockImplementation(async (_path: string, data: any) => {
+        if (typeof data !== "string") {
+          throw new Error(`vault.create: data must be a string, got ${typeof data}`);
+        }
+      }),
+      modify: jest.fn().mockImplementation(async (_file: any, data: any) => {
+        if (typeof data !== "string") {
+          throw new Error(`vault.modify: data must be a string, got ${typeof data}`);
+        }
+      }),
+      createBinary: jest.fn().mockImplementation(async (path: string, data: any) => {
+        if (!isArrayBuffer(data)) {
+          throw new Error(`vault.createBinary: data must be an ArrayBuffer, got ${typeof data}`);
+        }
+        return addFile(path);
+      }),
+      modifyBinary: jest.fn().mockImplementation(async (_file: any, data: any) => {
+        if (!isArrayBuffer(data)) {
+          throw new Error(`vault.modifyBinary: data must be an ArrayBuffer, got ${typeof data}`);
+        }
+      }),
+      trash: jest.fn().mockImplementation(async (item: any) => {
+        filesByPath.delete(item.path);
+        foldersByPath.delete(item.path);
+      }),
+      getAbstractFileByPath: jest.fn().mockImplementation((path: string) => {
+        return filesByPath.get(path) || foldersByPath.get(path) || null;
+      }),
+      createFolder: jest.fn().mockImplementation(async (path: string) => {
+        if (filesByPath.has(path)) {
+          throw new Error(`File exists at ${path}`);
+        }
+        if (!foldersByPath.has(path)) {
+          addFolder(path);
+        }
+      }),
+      getFiles: jest.fn().mockImplementation(() => Array.from(filesByPath.values())),
+    };
+
+    mockApp = {
+      vault: mockVault,
+    };
+
+    settings = {
+      repo: "ericberic/jesse-and-eric",
+      branch: "main",
+      repoPath: "wiki",
+      vaultSubfolder: "",
+      githubPat: "secret",
+      lastSyncedSha: "",
+      syncOnOpen: true,
+      autoSyncIntervalMinutes: 30,
+      excludedPaths: ["incoming", "_outbox", "raw"],
+      lastSyncTimestamp: 0,
+    };
+
+    mockGithub = new GitHubClient("", "", "") as jest.Mocked<GitHubClient>;
+    mockOnStatusUpdate = jest.fn();
+
+    engine = new SyncEngine(
+      mockApp as unknown as App,
+      settings,
+      mockGithub,
+      mockOnStatusUpdate
+    );
+  });
+
+  afterEach(() => {
+    expect(mockVault.create).not.toHaveBeenCalled();
+    expect(mockVault.modify).not.toHaveBeenCalled();
+  });
+
+  describe("isExcluded", () => {
+    test("matches exact and nested path segments case-insensitively", () => {
+      expect(engine.isExcluded("incoming")).toBe(true);
+      expect(engine.isExcluded("Incoming/note.md")).toBe(true);
+      expect(engine.isExcluded("raw\\nested\\note.md")).toBe(true);
+    });
+
+    test("does not match partial path segments", () => {
+      expect(engine.isExcluded("incoming-notes.md")).toBe(false);
+      expect(engine.isExcluded("raw-file.md")).toBe(false);
+    });
+  });
+
+  describe("firstPull", () => {
+    test("pulls index.md first, strips repoPath, and writes binary content", async () => {
+      mockGithub.getHeadSha.mockResolvedValue("head-sha-123");
+      mockGithub.getTree.mockResolvedValue({
+        truncated: false,
+        tree: [
+          { path: "wiki/resources/image.png", type: "blob", sha: "sha-img" },
+          { path: "wiki/index.md", type: "blob", sha: "sha-idx" },
+          { path: "wiki/notes/page1.md", type: "blob", sha: "sha-p1" },
+        ],
+      });
+      mockGithub.downloadFile.mockImplementation(async (sha: string) => {
+        if (sha === "sha-idx") return toArrayBuffer("Index Content");
+        if (sha === "sha-p1") return toArrayBuffer("Page 1 Content");
+        if (sha === "sha-img") return toArrayBuffer("Image Binary");
+        return toArrayBuffer("");
+      });
+
+      await engine.sync();
+
+      const calls = mockVault.createBinary.mock.calls;
+      expect(calls).toHaveLength(3);
+      expect(calls[0][0]).toBe("index.md");
+      expect(new TextDecoder().decode(calls[0][1])).toBe("Index Content");
+      expect(mockVault.createFolder).toHaveBeenCalledWith("resources");
+      expect(mockVault.createFolder).toHaveBeenCalledWith("notes");
+      expect(settings.lastSyncedSha).toBe("head-sha-123");
+      expect(mockOnStatusUpdate).toHaveBeenCalledWith({
+        sha: "head-sh",
+        time: expect.any(String),
+        count: 3,
+      });
+    });
+
+    test("falls back to the Contents API when recursive tree is truncated", async () => {
+      mockGithub.getHeadSha.mockResolvedValue("head-sha-123");
+      mockGithub.getTree.mockResolvedValue({ truncated: true, tree: [] });
+      mockGithub.getContentsRecursive.mockResolvedValue([
+        { path: "wiki/index.md", type: "blob", sha: "sha-idx" },
+      ]);
+      mockGithub.downloadFile.mockResolvedValue(toArrayBuffer("Index Content"));
+
+      await engine.sync();
+
+      expect(mockGithub.getContentsRecursive).toHaveBeenCalledWith("wiki");
+      expect(mockVault.createBinary).toHaveBeenCalledWith("index.md", anyArrayBuffer);
+    });
+
+    test("preserves local-only files during full pull", async () => {
+      addFile("local-only.md");
+      mockGithub.getHeadSha.mockResolvedValue("head-sha-123");
+      mockGithub.getTree.mockResolvedValue({
+        truncated: false,
+        tree: [{ path: "wiki/index.md", type: "blob", sha: "sha-idx" }],
+      });
+      mockGithub.downloadFile.mockResolvedValue(toArrayBuffer("Index Content"));
+
+      await engine.sync();
+
+      expect(filesByPath.has("local-only.md")).toBe(true);
+      expect(mockVault.trash).not.toHaveBeenCalled();
+    });
+
+    test("preserves binary bytes exactly", async () => {
+      const binaryData = new Uint8Array([0xFF, 0xFE, 0x00, 0x01, 0x80, 0x81]);
+      mockGithub.getHeadSha.mockResolvedValue("head-sha-123");
+      mockGithub.getTree.mockResolvedValue({
+        truncated: false,
+        tree: [{ path: "wiki/binary.bin", type: "blob", sha: "sha-bin" }],
+      });
+      mockGithub.downloadFile.mockResolvedValue(binaryData.buffer);
+
+      await engine.sync();
+
+      const call = mockVault.createBinary.mock.calls.find((c: any) => c[0] === "binary.bin");
+      expect(new Uint8Array(call[1])).toEqual(binaryData);
+    });
+
+    test("writes zero-byte blobs as empty ArrayBuffers", async () => {
+      mockGithub.getHeadSha.mockResolvedValue("head-sha-123");
+      mockGithub.getTree.mockResolvedValue({
+        truncated: false,
+        tree: [{ path: "wiki/empty.md", type: "blob", sha: "sha-empty" }],
+      });
+      mockGithub.downloadFile.mockResolvedValue(new ArrayBuffer(0));
+
+      await engine.sync();
+
+      const call = mockVault.createBinary.mock.calls.find((c: any) => c[0] === "empty.md");
+      expect(call[1].byteLength).toBe(0);
+    });
+
+    test("skips files outside repoPath and excluded vault paths", async () => {
+      mockGithub.getHeadSha.mockResolvedValue("head-sha-123");
+      mockGithub.getTree.mockResolvedValue({
+        truncated: false,
+        tree: [
+          { path: "wiki/inside.md", type: "blob", sha: "sha-inside" },
+          { path: "wiki/raw/skipped.md", type: "blob", sha: "sha-raw" },
+          { path: "outside.md", type: "blob", sha: "sha-outside" },
+        ],
+      });
+      mockGithub.downloadFile.mockResolvedValue(toArrayBuffer("Content"));
+
+      await engine.sync();
+
+      expect(mockVault.createBinary).toHaveBeenCalledWith("inside.md", anyArrayBuffer);
+      expect(mockVault.createBinary).not.toHaveBeenCalledWith("raw/skipped.md", anyArrayBuffer);
+      expect(mockVault.createBinary).not.toHaveBeenCalledWith("outside.md", anyArrayBuffer);
+    });
+
+    test("syncs files into the configured vaultSubfolder", async () => {
+      settings.vaultSubfolder = "Wiki-Folder";
+      engine = new SyncEngine(mockApp as unknown as App, settings, mockGithub, mockOnStatusUpdate);
+      mockGithub.getHeadSha.mockResolvedValue("head-sha-123");
+      mockGithub.getTree.mockResolvedValue({
+        truncated: false,
+        tree: [{ path: "wiki/notes/page.md", type: "blob", sha: "sha-page" }],
+      });
+      mockGithub.downloadFile.mockResolvedValue(toArrayBuffer("Hello"));
+
+      await engine.sync();
+
+      expect(mockVault.createBinary).toHaveBeenCalledWith("Wiki-Folder/notes/page.md", anyArrayBuffer);
+      expect(mockVault.createFolder).toHaveBeenCalledWith("Wiki-Folder");
+      expect(mockVault.createFolder).toHaveBeenCalledWith("Wiki-Folder/notes");
+    });
+  });
+
+  describe("incrementalPull", () => {
+    beforeEach(() => {
+      settings.lastSyncedSha = "old-sha";
+    });
+
+    test("skips sync if SHA is unchanged", async () => {
+      mockGithub.getHeadSha.mockResolvedValue("old-sha");
+
+      await engine.sync();
+
+      expect(mockGithub.getChangedFiles).not.toHaveBeenCalled();
+      expect(mockOnStatusUpdate).toHaveBeenCalledWith({
+        sha: "old-sha",
+        time: expect.any(String),
+        count: 0,
+      });
+    });
+
+    test("applies added, modified, and removed files", async () => {
+      const modified = addFile("modified.md");
+      const removed = addFile("removed.md");
+      mockGithub.getHeadSha.mockResolvedValue("new-sha");
+      mockGithub.getChangedFiles.mockResolvedValue([
+        { path: "wiki/added.md", status: "added", sha: "sha-add" },
+        { path: "wiki/modified.md", status: "modified", sha: "sha-mod" },
+        { path: "wiki/removed.md", status: "removed", sha: "" },
+      ]);
+      mockGithub.downloadFile.mockResolvedValue(toArrayBuffer("File Content"));
+
+      await engine.sync();
+
+      expect(mockVault.createBinary).toHaveBeenCalledWith("added.md", anyArrayBuffer);
+      expect(mockVault.modifyBinary).toHaveBeenCalledWith(modified, anyArrayBuffer);
+      expect(mockVault.trash).toHaveBeenCalledWith(removed, true);
+      expect(settings.lastSyncedSha).toBe("new-sha");
+    });
+
+    test("falls back to full pull for compare failures without pruning local-only files", async () => {
+      addFile("local-only.md");
+      mockGithub.getHeadSha.mockResolvedValue("new-sha");
+      mockGithub.getChangedFiles.mockRejectedValue(new Error("Commit not found"));
+      mockGithub.getTree.mockResolvedValue({
+        truncated: false,
+        tree: [{ path: "wiki/index.md", type: "blob", sha: "sha-idx" }],
+      });
+      mockGithub.downloadFile.mockResolvedValue(toArrayBuffer("Index Content"));
+
+      await engine.sync();
+
+      expect(mockGithub.getTree).toHaveBeenCalledWith("new-sha", true);
+      expect(filesByPath.has("local-only.md")).toBe(true);
+      expect(mockVault.trash).not.toHaveBeenCalled();
+    });
+
+    test("falls back to full pull when compare reaches the 300-file cap", async () => {
+      addFile("local-only.md");
+      mockGithub.getHeadSha.mockResolvedValue("new-sha");
+      mockGithub.getChangedFiles.mockResolvedValue(
+        Array.from({ length: 300 }, (_, i) => ({
+          path: `wiki/file${i}.md`,
+          status: "added" as const,
+          sha: `sha-${i}`,
+        }))
+      );
+      mockGithub.getTree.mockResolvedValue({
+        truncated: false,
+        tree: [{ path: "wiki/index.md", type: "blob", sha: "sha-idx" }],
+      });
+      mockGithub.downloadFile.mockResolvedValue(toArrayBuffer("Index Content"));
+
+      await engine.sync();
+
+      expect(mockGithub.getTree).toHaveBeenCalledWith("new-sha", true);
+      expect(filesByPath.has("local-only.md")).toBe(true);
+      expect(mockVault.trash).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("file and folder collisions", () => {
+    test("remote file overwrites a local folder at the same path", async () => {
+      settings.lastSyncedSha = "old-sha";
+      const folder = addFolder("colliding.md");
+      mockGithub.getHeadSha.mockResolvedValue("new-sha");
+      mockGithub.getChangedFiles.mockResolvedValue([
+        { path: "wiki/colliding.md", status: "added", sha: "sha-col" },
+      ]);
+      mockGithub.downloadFile.mockResolvedValue(toArrayBuffer("File content"));
+
+      await engine.sync();
+
+      expect(mockVault.trash).toHaveBeenCalledWith(folder, true);
+      expect(mockVault.createBinary).toHaveBeenCalledWith("colliding.md", anyArrayBuffer);
+    });
+
+    test("remote folder path overwrites a local file blocking folder creation", async () => {
+      settings.lastSyncedSha = "old-sha";
+      const file = addFile("nested");
+      mockGithub.getHeadSha.mockResolvedValue("new-sha");
+      mockGithub.getChangedFiles.mockResolvedValue([
+        { path: "wiki/nested/file.md", status: "added", sha: "sha-nested" },
+      ]);
+      mockGithub.downloadFile.mockResolvedValue(toArrayBuffer("Nested content"));
+
+      await engine.sync();
+
+      expect(mockVault.trash).toHaveBeenCalledWith(file, true);
+      expect(mockVault.createFolder).toHaveBeenCalledWith("nested");
+      expect(mockVault.createBinary).toHaveBeenCalledWith("nested/file.md", anyArrayBuffer);
+    });
+  });
+});

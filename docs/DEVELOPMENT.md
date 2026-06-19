@@ -26,10 +26,13 @@ Before opening a PR: `npm run build && npm test` must both pass.
 
 ## Phase 1 Scope
 
+- Plugin is a read-only mobile mirror of GitHub content.
 - Plugin never commits to the remote repo or modifies `wiki/` on GitHub.
 - No conflict detection, no manifest file, no bidirectional sync.
 - Server always wins — remote content overwrites vault on sync.
 - State = single value: `lastSyncedSha` in `data.json`.
+- Full pulls preserve local-only files. They do not infer deletions.
+- Incremental pulls may trash a local file only when GitHub Compare reports that remote path as removed.
 
 ---
 
@@ -39,7 +42,7 @@ Stack: Jest + ts-jest, `testEnvironment: jsdom`, `moduleNameMapper: { obsidian: 
 
 Keep `__mocks__/obsidian.ts` minimal — add stubs only when a test breaks.
 
-**Test:** `github.ts` (getHeadSha, getTree filtering, downloadFile base64 decode via mocked `requestUrl`), `sync.ts` (first pull, truncated fallback, index.md priority, incremental, excludedPaths, repoPath prefix strip), `outbox.ts` (flush is no-op when `outboxEnabled: false`).
+**Test:** `github.ts` (getHeadSha, getTree filtering, getChangedFiles mapping, downloadFile base64 decode via mocked `requestUrl`), `sync.ts` (first pull, truncated fallback, index.md priority, incremental, binary writes, excludedPaths, repoPath prefix strip, vaultSubfolder prefix).
 
 **Do not test:** plugin lifecycle (`onload`/`onunload`), settings tab UI, `TextDecoder`/`TextEncoder` correctness, HTTP errors/rate limits, trigger wiring.
 
@@ -60,5 +63,7 @@ Do not implement:
 - Multi-device symmetric sync
 - `.obsidian/` config sync
 - ZIP-based first-sync
+- Outbox/upload behavior
+- Full-pull pruning or strict mirror deletion
 
 Do not take architecture cues from `silvanocerza/github-gitless-sync` beyond its GitHub API call patterns.
