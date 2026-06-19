@@ -28,8 +28,10 @@ export function utf8ToBase64(utf8: string): string {
   const encoder = new TextEncoder();
   const bytes = encoder.encode(utf8);
   let binaryString = "";
-  for (let i = 0; i < bytes.byteLength; i++) {
-    binaryString += String.fromCharCode(bytes[i]);
+  const len = bytes.byteLength;
+  const chunkSize = 8192;
+  for (let i = 0; i < len; i += chunkSize) {
+    binaryString += String.fromCharCode(...bytes.subarray(i, i + chunkSize));
   }
   return btoa(binaryString);
 }
@@ -46,7 +48,7 @@ export class GitHubClient {
   private githubPat: string;
 
   constructor(repo: string, branch: string, githubPat: string) {
-    this.repo = repo.trim();
+    this.repo = repo.trim().replace(/^\//, "").replace(/\/$/, "");
     this.branch = branch.trim() || "main";
     this.githubPat = githubPat.trim();
   }

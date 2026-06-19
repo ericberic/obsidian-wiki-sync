@@ -240,4 +240,28 @@ describe("GitHubClient", () => {
     });
     await expect(client.uploadFile("wiki/file.md", "content")).rejects.toThrow("Invalid response structure for upload file");
   });
+
+  test("utf8ToBase64 handles large inputs without stack overflow and correctly encodes", () => {
+    const largeStr = "A".repeat(100000);
+    const encoded = utf8ToBase64(largeStr);
+    expect(encoded).toBe(btoa(largeStr));
+
+    const utf8Str = "🌟 Hello World 🌟".repeat(5000);
+    const encodedUtf8 = utf8ToBase64(utf8Str);
+    expect(base64ToUtf8(encodedUtf8)).toBe(utf8Str);
+  });
+
+  test("GitHubClient constructor sanitizes repo parameter", () => {
+    const clients = [
+      new GitHubClient("/ericberic/obsidian-wiki-sync/", "main", "pat"),
+      new GitHubClient("ericberic/obsidian-wiki-sync/", "main", "pat"),
+      new GitHubClient("/ericberic/obsidian-wiki-sync", "main", "pat"),
+      new GitHubClient("ericberic/obsidian-wiki-sync", "main", "pat"),
+      new GitHubClient("  ericberic/obsidian-wiki-sync/  ", "main", "pat"),
+    ];
+
+    clients.forEach((c) => {
+      expect((c as any).repo).toBe("ericberic/obsidian-wiki-sync");
+    });
+  });
 });
