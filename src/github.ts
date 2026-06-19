@@ -28,10 +28,8 @@ export function utf8ToBase64(utf8: string): string {
   const encoder = new TextEncoder();
   const bytes = encoder.encode(utf8);
   let binaryString = "";
-  const len = bytes.byteLength;
-  const chunkSize = 8192;
-  for (let i = 0; i < len; i += chunkSize) {
-    binaryString += String.fromCharCode(...bytes.subarray(i, i + chunkSize));
+  for (let i = 0; i < bytes.length; i++) {
+    binaryString += String.fromCharCode(bytes[i]);
   }
   return btoa(binaryString);
 }
@@ -128,11 +126,11 @@ export class GitHubClient {
     const items = Array.isArray(data) ? data : [data];
     let results: RemoteFile[] = [];
 
+    const dirPromises: Promise<RemoteFile[]>[] = [];
     for (const item of items) {
       if (!item) continue;
       if (item.type === "dir") {
-        const subItems = await this.getContentsRecursive(item.path);
-        results = results.concat(subItems);
+        dirPromises.push(this.getContentsRecursive(item.path));
       } else if (item.type === "file" || item.type === "blob") {
         results.push({
           path: item.path,
@@ -140,6 +138,13 @@ export class GitHubClient {
           sha: item.sha,
           size: item.size,
         });
+      }
+    }
+
+    if (dirPromises.length > 0) {
+      const subResults = await Promise.all(dirPromises);
+      for (const subItems of subResults) {
+        results = results.concat(subItems);
       }
     }
 

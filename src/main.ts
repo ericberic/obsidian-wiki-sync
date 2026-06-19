@@ -102,7 +102,12 @@ export default class WikiSyncPlugin extends Plugin {
     const intervalMinutes = this.settings.autoSyncIntervalMinutes;
     if (intervalMinutes > 0) {
       const now = Date.now();
-      const lastSync = this.settings.lastSyncTimestamp || 0;
+      if (!this.settings.lastSyncTimestamp) {
+        this.settings.lastSyncTimestamp = now;
+        this.saveData(this.settings);
+        return;
+      }
+      const lastSync = this.settings.lastSyncTimestamp;
       if (now - lastSync >= intervalMinutes * 60 * 1000) {
         this.runSync(true);
       }
@@ -133,6 +138,7 @@ export default class WikiSyncPlugin extends Plugin {
 
     try {
       await this.syncEngine.sync();
+      this.settings.lastSyncTimestamp = Date.now();
       if (!isBackground) {
         new Notice("Wiki Sync: Sync complete!");
       }
@@ -140,10 +146,9 @@ export default class WikiSyncPlugin extends Plugin {
       console.error("Wiki Sync Error:", err);
       this.statusBarItem.setText("Wiki Sync: Sync failed");
       if (!isBackground) {
-        new Notice(`Wiki Sync failed: ${err.message || err}`);
+        new Notice("Wiki Sync failed: " + (err.message || err));
       }
     } finally {
-      this.settings.lastSyncTimestamp = Date.now();
       await this.saveData(this.settings);
       this.isSyncing = false;
     }
