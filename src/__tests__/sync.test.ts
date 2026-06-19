@@ -77,6 +77,7 @@ describe("SyncEngine", () => {
       outboxEnabled: false,
       outboxVaultPath: "_outbox",
       outboxRepoPath: "incoming",
+      vaultSubfolder: "",
     };
 
     mockGithub = new GitHubClient("", "", "") as jest.Mocked<GitHubClient>;
@@ -626,6 +627,79 @@ describe("SyncEngine", () => {
       await Promise.all([promise1, promise2]);
 
       expect(mockVault.createFolder).toHaveBeenCalledTimes(1);
+    });
+
+    test("syncs files into the configured vaultSubfolder and prefixes paths", async () => {
+      settings.vaultSubfolder = "Wiki-Folder";
+      mockGithub.getHeadSha.mockResolvedValue("head-sha-123");
+      mockGithub.getTree.mockResolvedValue({
+        truncated: false,
+        tree: [
+          { path: "wiki/notes/page.md", type: "blob" as const, sha: "sha-page" },
+        ],
+      });
+      mockGithub.downloadFile.mockResolvedValue(new TextEncoder().encode("Hello").buffer);
+
+      await engine.sync();
+
+      expect(mockVault.createBinary).toHaveBeenCalledWith("Wiki-Folder/notes/page.md", anyArrayBuffer);
+      expect(mockVault.createFolder).toHaveBeenCalledWith("Wiki-Folder/notes");
+    });
+
+    test("pruneOrphanedFiles only deletes local files under the vaultSubfolder", async () => {
+      settings.vaultSubfolder = "Wiki-Folder";
+      settings.pruneOrphanedFiles = true;
+      mockGithub.getHeadSha.mockResolvedValue("head-sha-123");
+      mockGithub.getTree.mockResolvedValue({
+        truncated: false,
+        tree: [
+          { path: "wiki/notes/page.md", type: "blob" as const, sha: "sha-page" },
+        ],
+      });
+      mockGithub.downloadFile.mockResolvedValue(new TextEncoder().encode("Hello").buffer);
+
+      // Local files
+      const wikiFile = Object.create(TFile.prototype);
+      wikiFile.path = "Wiki-Folder/notes/old-page.md"; // orphaned under Wiki-Folder
+
+      const personalFile = Object.create(TFile.prototype);
+      personalFile.path = "Personal/diary.md"; // outside Wiki-Folder
+
+      mockVault.getFiles.mockReturnValue([wikiFile, personalFile]);
+
+      await engine.sync();
+
+      expect(mockVault.trash).toHaveBeenCalledWith(wikiFile, true);
+      expect(mockVault.trash).not.toHaveBeenCalledWith(personalFile, true);
+    });
+
+    test("cleanEmptyParents recursively deletes empty directories up to the vaultSubfolder boundary", async () => {
+      settings.vaultSubfolder = "Wiki-Folder";
+      
+      const subdirFolder = Object.create(TFolder.prototype);
+      subdirFolder.path = "Wiki-Folder/notes/subdir";
+      subdirFolder.children = []; // empty
+
+      const notesFolder = Object.create(TFolder.prototype);
+      notesFolder.path = "Wiki-Folder/notes";
+      notesFolder.children = []; // empty
+
+      const wikiFolder = Object.create(TFolder.prototype);
+      wikiFolder.path = "Wiki-Folder";
+      wikiFolder.children = []; // empty but it's the boundary
+
+      mockVault.getAbstractFileByPath.mockImplementation((path: string) => {
+        if (path === "Wiki-Folder/notes/subdir") return subdirFolder;
+        if (path === "Wiki-Folder/notes") return notesFolder;
+        if (path === "Wiki-Folder") return wikiFolder;
+        return null;
+      });
+
+      await (engine as any).cleanEmptyParents("Wiki-Folder/notes/subdir/file.md");
+
+      expect(mockVault.trash).toHaveBeenCalledWith(subdirFolder, true);
+      expect(mockVault.trash).toHaveBeenCalledWith(notesFolder, true);
+      expect(mockVault.trash).not.toHaveBeenCalledWith(wikiFolder, true);
     });
   });
 

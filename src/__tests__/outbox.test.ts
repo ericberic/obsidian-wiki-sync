@@ -22,6 +22,7 @@ describe("OutboxManager Stub", () => {
       outboxEnabled: false,
       outboxVaultPath: "_outbox",
       outboxRepoPath: "incoming",
+      vaultSubfolder: "",
     };
     manager = new OutboxManager(mockApp as unknown as App, settings);
   });

@@ -38,14 +38,18 @@ export class SyncEngine {
 
   private getVaultPath(repoPath: string): string {
     const cleanRepoPath = this.settings.repoPath.trim().replace(/^\//, "").replace(/\/$/, "");
-    if (!cleanRepoPath) {
-      return repoPath;
+    let pathInVault = repoPath;
+    if (cleanRepoPath) {
+      const prefix = cleanRepoPath + "/";
+      if (repoPath.startsWith(prefix)) {
+        pathInVault = repoPath.substring(prefix.length);
+      }
     }
-    const prefix = cleanRepoPath + "/";
-    if (repoPath.startsWith(prefix)) {
-      return repoPath.substring(prefix.length);
+    const cleanSubfolder = this.settings.vaultSubfolder.trim().replace(/^\//, "").replace(/\/$/, "");
+    if (cleanSubfolder) {
+      return cleanSubfolder + "/" + pathInVault;
     }
-    return repoPath;
+    return pathInVault;
   }
 
   private async ensureFolderExists(vaultPath: string): Promise<void> {
@@ -86,6 +90,47 @@ export class SyncEngine {
       this.folderPromises.set(folderPath, promise);
     }
     await promise;
+  }
+
+  private async downloadAndWriteFile(vaultPath: string, sha: string): Promise<void> {
+    const content = await this.github.downloadFile(sha);
+    await this.ensureFolderExists(vaultPath);
+
+    const existingFile = this.app.vault.getAbstractFileByPath(vaultPath);
+    if (existingFile) {
+      if (existingFile instanceof TFile) {
+        await this.app.vault.modifyBinary(existingFile, content);
+      } else if (existingFile instanceof TFolder && existingFile.children.length === 0) {
+        await this.app.vault.trash(existingFile, true);
+        await this.app.vault.createBinary(vaultPath, content);
+      } else {
+        throw new Error(`Cannot overwrite non-empty folder at "${vaultPath}" with a file.`);
+      }
+    } else {
+      await this.app.vault.createBinary(vaultPath, content);
+    }
+  }
+
+  private async cleanEmptyParents(vaultPath: string): Promise<void> {
+    const parts = vaultPath.split("/");
+    for (let i = parts.length - 2; i >= 0; i--) {
+      const folderPath = parts.slice(0, i + 1).join("/");
+      if (!folderPath) continue;
+
+      const cleanSubfolder = this.settings.vaultSubfolder.trim().replace(/^\//, "").replace(/\/$/, "");
+      if (cleanSubfolder && folderPath.toLowerCase() === cleanSubfolder.toLowerCase()) {
+        break;
+      }
+
+      const folder = this.app.vault.getAbstractFileByPath(folderPath);
+      if (folder && folder instanceof TFolder) {
+        if (folder.children.length === 0) {
+          await this.app.vault.trash(folder, true);
+        } else {
+          break;
+        }
+      }
+    }
   }
 
   async sync(): Promise<void> {
@@ -141,56 +186,31 @@ export class SyncEngine {
     // Download and modify index.md files sequentially
     for (const file of indexFiles) {
       const vaultPath = this.getVaultPath(file.path);
-      const content = await this.github.downloadFile(file.sha);
-      await this.ensureFolderExists(vaultPath);
-
-      const existingFile = this.app.vault.getAbstractFileByPath(vaultPath);
-      if (existingFile) {
-        if (existingFile instanceof TFile) {
-          await this.app.vault.modifyBinary(existingFile, content);
-        } else if (existingFile instanceof TFolder && existingFile.children.length === 0) {
-          await this.app.vault.trash(existingFile, true);
-          await this.app.vault.createBinary(vaultPath, content);
-        } else {
-          throw new Error(`Cannot overwrite non-empty folder at "${vaultPath}" with a file.`);
-        }
-      } else {
-        await this.app.vault.createBinary(vaultPath, content);
-      }
+      await this.downloadAndWriteFile(vaultPath, file.sha);
     }
 
     // Download other files in parallel (concurrency limit = 5)
     await this.parallelLimit(otherFiles, 5, async (file) => {
       const vaultPath = this.getVaultPath(file.path);
-      const content = await this.github.downloadFile(file.sha);
-      await this.ensureFolderExists(vaultPath);
-
-      const existingFile = this.app.vault.getAbstractFileByPath(vaultPath);
-      if (existingFile) {
-        if (existingFile instanceof TFile) {
-          await this.app.vault.modifyBinary(existingFile, content);
-        } else if (existingFile instanceof TFolder && existingFile.children.length === 0) {
-          await this.app.vault.trash(existingFile, true);
-          await this.app.vault.createBinary(vaultPath, content);
-        } else {
-          throw new Error(`Cannot overwrite non-empty folder at "${vaultPath}" with a file.`);
-        }
-      } else {
-        await this.app.vault.createBinary(vaultPath, content);
-      }
+      await this.downloadAndWriteFile(vaultPath, file.sha);
     });
 
     // Prune orphaned local files
     if (this.settings.pruneOrphanedFiles && filtered.length > 0) {
       const remoteVaultPaths = new Set(filtered.map((f) => this.getVaultPath(f.path).toLowerCase()));
       const localFiles = this.app.vault.getFiles();
+      const cleanSubfolder = this.settings.vaultSubfolder.trim().replace(/^\//, "").replace(/\/$/, "").toLowerCase();
       for (const localFile of localFiles) {
         const vaultPath = localFile.path;
         if (this.isExcluded(vaultPath)) {
           continue;
         }
+        if (cleanSubfolder && !vaultPath.toLowerCase().startsWith(cleanSubfolder + "/")) {
+          continue;
+        }
         if (!remoteVaultPaths.has(vaultPath.toLowerCase())) {
           await this.app.vault.trash(localFile, true);
+          await this.cleanEmptyParents(vaultPath);
         }
       }
     }
@@ -241,24 +261,10 @@ export class SyncEngine {
         const existingFile = this.app.vault.getAbstractFileByPath(vaultPath);
         if (existingFile && existingFile instanceof TFile) {
           await this.app.vault.trash(existingFile, true);
+          await this.cleanEmptyParents(vaultPath);
         }
       } else {
-        const content = await this.github.downloadFile(change.sha);
-        await this.ensureFolderExists(vaultPath);
-
-        const existingFile = this.app.vault.getAbstractFileByPath(vaultPath);
-        if (existingFile) {
-          if (existingFile instanceof TFile) {
-            await this.app.vault.modifyBinary(existingFile, content);
-          } else if (existingFile instanceof TFolder && existingFile.children.length === 0) {
-            await this.app.vault.trash(existingFile, true);
-            await this.app.vault.createBinary(vaultPath, content);
-          } else {
-            throw new Error(`Cannot overwrite non-empty folder at "${vaultPath}" with a file.`);
-          }
-        } else {
-          await this.app.vault.createBinary(vaultPath, content);
-        }
+        await this.downloadAndWriteFile(vaultPath, change.sha);
       }
     });
 

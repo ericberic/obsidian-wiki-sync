@@ -12,6 +12,7 @@ export interface WikiSyncSettings {
   outboxVaultPath: string;          // default: "_outbox"
   outboxRepoPath: string;           // default: "incoming"
   lastSyncTimestamp?: number;        // default: 0
+  vaultSubfolder: string;           // default: ""
 }
 
 export const DEFAULT_SETTINGS: WikiSyncSettings = {
@@ -27,7 +28,8 @@ export const DEFAULT_SETTINGS: WikiSyncSettings = {
   outboxEnabled: false,
   outboxVaultPath: "_outbox",
   outboxRepoPath: "incoming",
-  lastSyncTimestamp: 0
+  lastSyncTimestamp: 0,
+  vaultSubfolder: ""
 };
 
 export interface RemoteFile {

@@ -41,7 +41,7 @@ export class WikiSyncSettingTab extends PluginSettingTab {
           })
       );
 
-    new Setting(containerEl)
+     new Setting(containerEl)
       .setName("Subdirectory Path")
       .setDesc("Optional subdirectory inside the repository containing the wiki (e.g., wiki)")
       .addText((text) =>
@@ -50,6 +50,19 @@ export class WikiSyncSettingTab extends PluginSettingTab {
           .setValue(this.plugin.settings.repoPath)
           .onChange(async (value) => {
             this.plugin.settings.repoPath = value;
+            this.plugin.debouncedSaveSettings();
+          })
+      );
+
+    new Setting(containerEl)
+      .setName("Vault Subfolder")
+      .setDesc("Optional dedicated folder in the vault to sync files into (e.g., Wiki)")
+      .addText((text) =>
+        text
+          .setPlaceholder("Wiki")
+          .setValue(this.plugin.settings.vaultSubfolder)
+          .onChange(async (value) => {
+            this.plugin.settings.vaultSubfolder = value;
             this.plugin.debouncedSaveSettings();
           })
       );

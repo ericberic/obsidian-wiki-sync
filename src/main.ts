@@ -133,8 +133,6 @@ export default class WikiSyncPlugin extends Plugin {
 
     try {
       await this.syncEngine.sync();
-      this.settings.lastSyncTimestamp = Date.now();
-      await this.saveData(this.settings);
       if (!isBackground) {
         new Notice("Wiki Sync: Sync complete!");
       }
@@ -145,6 +143,8 @@ export default class WikiSyncPlugin extends Plugin {
         new Notice(`Wiki Sync failed: ${err.message || err}`);
       }
     } finally {
+      this.settings.lastSyncTimestamp = Date.now();
+      await this.saveData(this.settings);
       this.isSyncing = false;
     }
   }
