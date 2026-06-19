@@ -13,6 +13,17 @@ export function base64ToUtf8(base64: string): string {
   return decoder.decode(bytes);
 }
 
+export function base64ToArrayBuffer(base64: string): ArrayBuffer {
+  const cleaned = base64.replace(/\s/g, "");
+  const binaryString = atob(cleaned);
+  const len = binaryString.length;
+  const bytes = new Uint8Array(len);
+  for (let i = 0; i < len; i++) {
+    bytes[i] = binaryString.charCodeAt(i);
+  }
+  return bytes.buffer;
+}
+
 export function utf8ToBase64(utf8: string): string {
   const encoder = new TextEncoder();
   const bytes = encoder.encode(utf8);
@@ -177,7 +188,7 @@ export class GitHubClient {
     return changedFiles;
   }
 
-  async downloadFile(sha: string): Promise<string> {
+  async downloadFile(sha: string): Promise<ArrayBuffer> {
     const url = `https://api.github.com/repos/${this.repo}/git/blobs/${sha}`;
     const res = await requestUrl({
       url,
@@ -190,7 +201,7 @@ export class GitHubClient {
     }
 
     if (res.json.encoding === "base64" && typeof res.json.content === "string") {
-      return base64ToUtf8(res.json.content);
+      return base64ToArrayBuffer(res.json.content);
     }
 
     throw new Error(`Unsupported encoding or empty content for blob "${sha}"`);

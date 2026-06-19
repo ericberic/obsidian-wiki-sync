@@ -17,8 +17,18 @@ describe("SyncEngine", () => {
     jest.clearAllMocks();
 
     mockVault = {
-      create: jest.fn().mockResolvedValue(undefined),
-      modify: jest.fn().mockResolvedValue(undefined),
+      create: jest.fn().mockImplementation(async (path: string, data: any) => {
+        const index = mockVault.create.mock.calls.length - 1;
+        if (data && typeof data !== "string") {
+          mockVault.create.mock.calls[index][1] = new TextDecoder().decode(data);
+        }
+      }),
+      modify: jest.fn().mockImplementation(async (file: any, data: any) => {
+        const index = mockVault.modify.mock.calls.length - 1;
+        if (data && typeof data !== "string") {
+          mockVault.modify.mock.calls[index][1] = new TextDecoder().decode(data);
+        }
+      }),
       trash: jest.fn().mockResolvedValue(undefined),
       getAbstractFileByPath: jest.fn().mockReturnValue(null),
       createFolder: jest.fn().mockResolvedValue(undefined),
@@ -94,10 +104,11 @@ describe("SyncEngine", () => {
         ],
       });
       mockGithub.downloadFile.mockImplementation(async (sha: string) => {
-        if (sha === "sha-idx") return "Index Content";
-        if (sha === "sha-p1") return "Page 1 Content";
-        if (sha === "sha-img") return "Image Binary";
-        return "";
+        const toAb = (str: string) => new TextEncoder().encode(str).buffer;
+        if (sha === "sha-idx") return toAb("Index Content");
+        if (sha === "sha-p1") return toAb("Page 1 Content");
+        if (sha === "sha-img") return toAb("Image Binary");
+        return toAb("");
       });
 
       const mockImgFile = Object.create(TFile.prototype);
@@ -138,7 +149,7 @@ describe("SyncEngine", () => {
       mockGithub.getContentsRecursive.mockResolvedValue([
         { path: "wiki/index.md", type: "blob", sha: "sha-idx" },
       ]);
-      mockGithub.downloadFile.mockResolvedValue("Index Content");
+      mockGithub.downloadFile.mockResolvedValue(new TextEncoder().encode("Index Content").buffer);
 
       await engine.sync();
 
@@ -155,7 +166,7 @@ describe("SyncEngine", () => {
           { path: "wiki/index.md", type: "blob", sha: "sha-idx" },
         ],
       });
-      mockGithub.downloadFile.mockResolvedValue("Index Content");
+      mockGithub.downloadFile.mockResolvedValue(new TextEncoder().encode("Index Content").buffer);
 
       const mockIndexFile = Object.create(TFile.prototype);
       mockIndexFile.path = "Index.md";
@@ -188,7 +199,7 @@ describe("SyncEngine", () => {
           { path: "wiki/index.md", type: "blob", sha: "sha-idx" },
         ],
       });
-      mockGithub.downloadFile.mockResolvedValue("Index Content");
+      mockGithub.downloadFile.mockResolvedValue(new TextEncoder().encode("Index Content").buffer);
 
       const mockIndexFile = Object.create(TFile.prototype);
       mockIndexFile.path = "Index.md";
@@ -233,7 +244,7 @@ describe("SyncEngine", () => {
         { path: "wiki/modified.md", status: "modified", sha: "sha-mod" },
         { path: "wiki/removed.md", status: "removed", sha: "" },
       ]);
-      mockGithub.downloadFile.mockResolvedValue("File Content");
+      mockGithub.downloadFile.mockResolvedValue(new TextEncoder().encode("File Content").buffer);
 
       // Mock modified.md existing, others not
       const mockFileObj = Object.create(TFile.prototype);
@@ -271,7 +282,7 @@ describe("SyncEngine", () => {
         truncated: false,
         tree: [{ path: "wiki/index.md", type: "blob", sha: "sha-idx" }],
       });
-      mockGithub.downloadFile.mockResolvedValue("Index Content");
+      mockGithub.downloadFile.mockResolvedValue(new TextEncoder().encode("Index Content").buffer);
 
       await engine.sync();
 
@@ -284,7 +295,7 @@ describe("SyncEngine", () => {
       mockGithub.getChangedFiles.mockResolvedValue([
         { path: "wiki/page.md", status: "modified", sha: "sha-page" },
       ]);
-      mockGithub.downloadFile.mockResolvedValue("Page Content");
+      mockGithub.downloadFile.mockResolvedValue(new TextEncoder().encode("Page Content").buffer);
 
       const mockFolderObj = { path: "page.md" }; // Not an instance of TFile
       mockVault.getAbstractFileByPath.mockReturnValue(mockFolderObj);

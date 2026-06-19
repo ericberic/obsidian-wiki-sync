@@ -123,13 +123,13 @@ export class SyncEngine {
       const existingFile = this.app.vault.getAbstractFileByPath(vaultPath);
       if (existingFile) {
         if (existingFile instanceof TFile) {
-          await this.app.vault.modify(existingFile, content);
+          await this.app.vault.modify(existingFile, content as any);
         } else {
           await this.app.vault.trash(existingFile, true);
-          await this.app.vault.create(vaultPath, content);
+          await this.app.vault.create(vaultPath, content as any);
         }
       } else {
-        await this.app.vault.create(vaultPath, content);
+        await this.app.vault.create(vaultPath, content as any);
       }
     }
 
@@ -142,13 +142,13 @@ export class SyncEngine {
       const existingFile = this.app.vault.getAbstractFileByPath(vaultPath);
       if (existingFile) {
         if (existingFile instanceof TFile) {
-          await this.app.vault.modify(existingFile, content);
+          await this.app.vault.modify(existingFile, content as any);
         } else {
           await this.app.vault.trash(existingFile, true);
-          await this.app.vault.create(vaultPath, content);
+          await this.app.vault.create(vaultPath, content as any);
         }
       } else {
-        await this.app.vault.create(vaultPath, content);
+        await this.app.vault.create(vaultPath, content as any);
       }
     });
 
@@ -216,13 +216,13 @@ export class SyncEngine {
         const existingFile = this.app.vault.getAbstractFileByPath(vaultPath);
         if (existingFile) {
           if (existingFile instanceof TFile) {
-            await this.app.vault.modify(existingFile, content);
+            await this.app.vault.modify(existingFile, content as any);
           } else {
             await this.app.vault.trash(existingFile, true);
-            await this.app.vault.create(vaultPath, content);
+            await this.app.vault.create(vaultPath, content as any);
           }
         } else {
-          await this.app.vault.create(vaultPath, content);
+          await this.app.vault.create(vaultPath, content as any);
         }
       }
     }

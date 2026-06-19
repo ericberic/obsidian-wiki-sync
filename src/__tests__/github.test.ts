@@ -132,7 +132,7 @@ describe("GitHubClient", () => {
     });
 
     const content = await client.downloadFile("sha-index");
-    expect(content).toBe(rawContent);
+    expect(new TextDecoder("utf-8").decode(content)).toBe(rawContent);
     expect(mockRequestUrl).toHaveBeenCalledWith(
       expect.objectContaining({
         url: "https://api.github.com/repos/ericberic/obsidian-wiki-sync/git/blobs/sha-index",
@@ -151,7 +151,7 @@ describe("GitHubClient", () => {
     });
 
     const content = await client.downloadFile("sha-empty");
-    expect(content).toBe("");
+    expect(content.byteLength).toBe(0);
     expect(mockRequestUrl).toHaveBeenCalledWith(
       expect.objectContaining({
         url: "https://api.github.com/repos/ericberic/obsidian-wiki-sync/git/blobs/sha-empty",
