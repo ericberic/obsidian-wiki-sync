@@ -122,7 +122,7 @@ export default class WikiSyncPlugin extends Plugin {
     }
 
     try {
-      await this.syncEngine.sync();
+      await this.syncEngine.sync({ forceFull: !isBackground });
       this.settings.lastSyncTimestamp = Date.now();
       if (!isBackground) {
         new Notice("Wiki Sync: Sync complete!");

@@ -292,6 +292,25 @@ describe("SyncEngine", () => {
       });
     });
 
+    test("force full sync restores local edits even when SHA is unchanged", async () => {
+      const damagedFile = addFile("page.md");
+      mockGithub.getHeadSha.mockResolvedValue("old-sha");
+      mockGithub.getTree.mockResolvedValue({
+        truncated: false,
+        tree: [{ path: "wiki/page.md", type: "blob", sha: "sha-page" }],
+      });
+      mockGithub.downloadFile.mockResolvedValue(toArrayBuffer("Remote Content"));
+
+      await engine.sync({ forceFull: true });
+
+      expect(mockGithub.getChangedFiles).not.toHaveBeenCalled();
+      expect(mockGithub.getTree).toHaveBeenCalledWith("old-sha", true);
+      expect(mockVault.modifyBinary).toHaveBeenCalledWith(damagedFile, anyArrayBuffer);
+      const modifyCall = mockVault.modifyBinary.mock.calls.find((c: any) => c[0] === damagedFile);
+      expect(new TextDecoder().decode(modifyCall[1])).toBe("Remote Content");
+      expect(settings.lastSyncedSha).toBe("old-sha");
+    });
+
     test("applies added, modified, and removed files", async () => {
       const modified = addFile("modified.md");
       const removed = addFile("removed.md");
