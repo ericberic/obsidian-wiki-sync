@@ -73,7 +73,11 @@ export class GitHubClient {
       throw new Error(`Failed to get HEAD SHA: ${res.status} - ${res.text}`);
     }
 
-    return res.json.object.sha;
+    const sha = res.json?.object?.sha;
+    if (!sha) {
+      throw new Error(`Invalid response structure for HEAD SHA: ${res.text}`);
+    }
+    return sha;
   }
 
   async getTree(sha: string, recursive: boolean): Promise<{ tree: RemoteFile[]; truncated: boolean }> {
@@ -88,8 +92,9 @@ export class GitHubClient {
       throw new Error(`Failed to get tree: ${res.status} - ${res.text}`);
     }
 
-    const truncated = !!res.json.truncated;
-    const tree = (res.json.tree || []).map((item: any) => ({
+    const data = res.json;
+    const truncated = !!data?.truncated;
+    const tree = (data?.tree || []).map((item: any) => ({
       path: item.path,
       type: item.type,
       sha: item.sha,
@@ -114,10 +119,15 @@ export class GitHubClient {
       throw new Error(`Failed to get contents at path "${path}": ${res.status} - ${res.text}`);
     }
 
-    const items = Array.isArray(res.json) ? res.json : [res.json];
+    const data = res.json;
+    if (!data) {
+      return [];
+    }
+    const items = Array.isArray(data) ? data : [data];
     let results: RemoteFile[] = [];
 
     for (const item of items) {
+      if (!item) continue;
       if (item.type === "dir") {
         const subItems = await this.getContentsRecursive(item.path);
         results = results.concat(subItems);
@@ -146,7 +156,7 @@ export class GitHubClient {
       throw new Error(`Failed to compare commits: ${res.status} - ${res.text}`);
     }
 
-    const files = res.json.files || [];
+    const files = res.json?.files || [];
     const changedFiles: ChangedFile[] = [];
 
     for (const file of files) {
@@ -201,8 +211,9 @@ export class GitHubClient {
       throw new Error(`Failed to download blob "${sha}": ${res.status} - ${res.text}`);
     }
 
-    if (res.json.encoding === "base64" && typeof res.json.content === "string") {
-      return base64ToArrayBuffer(res.json.content);
+    const data = res.json;
+    if (data?.encoding === "base64" && typeof data?.content === "string") {
+      return base64ToArrayBuffer(data.content);
     }
 
     throw new Error(`Unsupported encoding or empty content for blob "${sha}"`);
@@ -223,7 +234,10 @@ export class GitHubClient {
     const res = await requestUrl({
       url,
       method: "PUT",
-      headers: this.getHeaders(),
+      headers: {
+        ...this.getHeaders(),
+        "Content-Type": "application/json",
+      },
       body: JSON.stringify(body),
     });
 
@@ -231,6 +245,10 @@ export class GitHubClient {
       throw new Error(`Failed to upload file "${path}": ${res.status} - ${res.text}`);
     }
 
-    return res.json.content.sha;
+    const shaResult = res.json?.content?.sha;
+    if (!shaResult) {
+      throw new Error(`Invalid response structure for upload file "${path}": ${res.text}`);
+    }
+    return shaResult;
   }
 }

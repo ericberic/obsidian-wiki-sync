@@ -13,6 +13,7 @@ export class SyncEngine {
   private settings: WikiSyncSettings;
   private github: GitHubClient;
   private onStatusUpdate?: (status: SyncStatus) => void;
+  private folderPromises = new Map<string, Promise<void>>();
 
   constructor(
     app: App,
@@ -52,31 +53,43 @@ export class SyncEngine {
     let currentPath = "";
     for (let i = 0; i < parts.length - 1; i++) {
       currentPath = currentPath ? `${currentPath}/${parts[i]}` : parts[i];
-      const folder = this.app.vault.getAbstractFileByPath(currentPath);
-      if (folder && !(folder instanceof TFolder)) {
-        try {
-          await this.app.vault.trash(folder, true);
-          await this.app.vault.createFolder(currentPath);
-        } catch (err) {
-          const doubleCheck = this.app.vault.getAbstractFileByPath(currentPath);
-          if (!doubleCheck || !(doubleCheck instanceof TFolder)) {
-            throw err;
-          }
-        }
-      } else if (!folder) {
-        try {
-          await this.app.vault.createFolder(currentPath);
-        } catch (err) {
-          // Ignore error if the folder was created concurrently by another promise
-          if (!this.app.vault.getAbstractFileByPath(currentPath)) {
-            throw err;
-          }
-        }
-      }
+      await this.createFolderSingle(currentPath);
     }
   }
 
+  private async createFolderSingle(folderPath: string): Promise<void> {
+    let promise = this.folderPromises.get(folderPath);
+    if (!promise) {
+      promise = (async () => {
+        const folder = this.app.vault.getAbstractFileByPath(folderPath);
+        if (folder && !(folder instanceof TFolder)) {
+          try {
+            await this.app.vault.trash(folder, true);
+            await this.app.vault.createFolder(folderPath);
+          } catch (err) {
+            const doubleCheck = this.app.vault.getAbstractFileByPath(folderPath);
+            if (!doubleCheck || !(doubleCheck instanceof TFolder)) {
+              throw err;
+            }
+          }
+        } else if (!folder) {
+          try {
+            await this.app.vault.createFolder(folderPath);
+          } catch (err) {
+            // Ignore error if the folder was created concurrently by another promise
+            if (!this.app.vault.getAbstractFileByPath(folderPath)) {
+              throw err;
+            }
+          }
+        }
+      })();
+      this.folderPromises.set(folderPath, promise);
+    }
+    await promise;
+  }
+
   async sync(): Promise<void> {
+    this.folderPromises.clear();
     const headSha = await this.github.getHeadSha();
     if (!this.settings.lastSyncedSha) {
       await this.firstPull(headSha);
@@ -209,24 +222,22 @@ export class SyncEngine {
     const cleanRepoPath = this.settings.repoPath.trim().replace(/^\//, "").replace(/\/$/, "");
     const repoPrefix = cleanRepoPath ? cleanRepoPath + "/" : "";
 
-    for (const change of changedFiles) {
-      // Verify scope of changed file
+    const filteredChanges = changedFiles.filter((change) => {
       if (repoPrefix && !change.path.startsWith(repoPrefix)) {
-        continue;
+        return false;
       }
-
       const vaultPath = this.getVaultPath(change.path);
-      if (this.isExcluded(vaultPath)) {
-        continue;
-      }
+      return !this.isExcluded(vaultPath);
+    });
 
+    await this.parallelLimit(filteredChanges, 5, async (change) => {
+      const vaultPath = this.getVaultPath(change.path);
       if (change.status === "removed") {
         const existingFile = this.app.vault.getAbstractFileByPath(vaultPath);
         if (existingFile && existingFile instanceof TFile) {
           await this.app.vault.trash(existingFile, true);
         }
       } else {
-        // added or modified
         const content = await this.github.downloadFile(change.sha);
         await this.ensureFolderExists(vaultPath);
 
@@ -242,7 +253,7 @@ export class SyncEngine {
           await this.app.vault.createBinary(vaultPath, content);
         }
       }
-    }
+    });
 
     this.settings.lastSyncedSha = headSha;
     // Updated count is the total non-excluded files in the vault now

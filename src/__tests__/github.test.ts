@@ -215,4 +215,29 @@ describe("GitHubClient", () => {
       })
     );
   });
+
+  test("getHeadSha() throws on malformed JSON response", async () => {
+    mockRequestUrl.mockResolvedValueOnce({
+      status: 200,
+      json: {},
+    });
+    await expect(client.getHeadSha()).rejects.toThrow("Invalid response structure for HEAD SHA");
+  });
+
+  test("getContentsRecursive() returns empty array on empty json response", async () => {
+    mockRequestUrl.mockResolvedValueOnce({
+      status: 200,
+      json: null,
+    });
+    const result = await client.getContentsRecursive("wiki");
+    expect(result).toEqual([]);
+  });
+
+  test("uploadFile() throws on missing content sha in response", async () => {
+    mockRequestUrl.mockResolvedValueOnce({
+      status: 200,
+      json: {},
+    });
+    await expect(client.uploadFile("wiki/file.md", "content")).rejects.toThrow("Invalid response structure for upload file");
+  });
 });
