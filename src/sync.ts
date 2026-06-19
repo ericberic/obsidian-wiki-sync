@@ -259,17 +259,23 @@ export class SyncEngine {
       return !this.isExcluded(vaultPath);
     });
 
-    await this.parallelLimit(filteredChanges, 5, async (change) => {
+    const removals = filteredChanges.filter((c) => c.status === "removed");
+    const additions = filteredChanges.filter((c) => c.status !== "removed");
+
+    // Run removals first to avoid race conditions with folder cleanups
+    await this.parallelLimit(removals, 5, async (change) => {
       const vaultPath = this.getVaultPath(change.path);
-      if (change.status === "removed") {
-        const existingFile = this.app.vault.getAbstractFileByPath(vaultPath);
-        if (existingFile && existingFile instanceof TFile) {
-          await this.app.vault.trash(existingFile, true);
-          await this.cleanEmptyParents(vaultPath);
-        }
-      } else {
-        await this.downloadAndWriteFile(vaultPath, change.sha);
+      const existingFile = this.app.vault.getAbstractFileByPath(vaultPath);
+      if (existingFile && existingFile instanceof TFile) {
+        await this.app.vault.trash(existingFile, true);
+        await this.cleanEmptyParents(vaultPath);
       }
+    });
+
+    // Then run additions and updates
+    await this.parallelLimit(additions, 5, async (change) => {
+      const vaultPath = this.getVaultPath(change.path);
+      await this.downloadAndWriteFile(vaultPath, change.sha);
     });
 
     this.settings.lastSyncedSha = headSha;
