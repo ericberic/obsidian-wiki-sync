@@ -197,20 +197,24 @@ export class SyncEngine {
 
     // Prune orphaned local files
     if (this.settings.pruneOrphanedFiles && filtered.length > 0) {
-      const remoteVaultPaths = new Set(filtered.map((f) => this.getVaultPath(f.path).toLowerCase()));
-      const localFiles = this.app.vault.getFiles();
       const cleanSubfolder = this.settings.vaultSubfolder.trim().replace(/^\//, "").replace(/\/$/, "").toLowerCase();
-      for (const localFile of localFiles) {
-        const vaultPath = localFile.path;
-        if (this.isExcluded(vaultPath)) {
-          continue;
-        }
-        if (cleanSubfolder && !vaultPath.toLowerCase().startsWith(cleanSubfolder + "/")) {
-          continue;
-        }
-        if (!remoteVaultPaths.has(vaultPath.toLowerCase())) {
-          await this.app.vault.trash(localFile, true);
-          await this.cleanEmptyParents(vaultPath);
+      if (!cleanSubfolder) {
+        console.warn("Wiki Sync: Pruning skipped because no Vault Subfolder is configured.");
+      } else {
+        const remoteVaultPaths = new Set(filtered.map((f) => this.getVaultPath(f.path).toLowerCase()));
+        const localFiles = this.app.vault.getFiles();
+        for (const localFile of localFiles) {
+          const vaultPath = localFile.path;
+          if (this.isExcluded(vaultPath)) {
+            continue;
+          }
+          if (!vaultPath.toLowerCase().startsWith(cleanSubfolder + "/")) {
+            continue;
+          }
+          if (!remoteVaultPaths.has(vaultPath.toLowerCase())) {
+            await this.app.vault.trash(localFile, true);
+            await this.cleanEmptyParents(vaultPath);
+          }
         }
       }
     }
@@ -276,10 +280,16 @@ export class SyncEngine {
   private getSyncedFilesCount(): number {
     let count = 0;
     const files = this.app.vault.getFiles();
+    const cleanSubfolder = this.settings.vaultSubfolder.trim().replace(/^\//, "").replace(/\/$/, "").toLowerCase();
     for (const file of files) {
-      if (!this.isExcluded(file.path)) {
-        count++;
+      const vaultPath = file.path;
+      if (this.isExcluded(vaultPath)) {
+        continue;
       }
+      if (cleanSubfolder && !vaultPath.toLowerCase().startsWith(cleanSubfolder + "/")) {
+        continue;
+      }
+      count++;
     }
     return count;
   }

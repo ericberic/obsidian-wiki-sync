@@ -198,6 +198,7 @@ describe("SyncEngine", () => {
 
     test("prunes orphaned local files in full pull when pruneOrphanedFiles is enabled", async () => {
       settings.pruneOrphanedFiles = true;
+      settings.vaultSubfolder = "Wiki";
       mockGithub.getHeadSha.mockResolvedValue("head-sha-123");
       mockGithub.getTree.mockResolvedValue({
         truncated: false,
@@ -208,10 +209,10 @@ describe("SyncEngine", () => {
       mockGithub.downloadFile.mockResolvedValue(new TextEncoder().encode("Index Content").buffer);
 
       const mockIndexFile = Object.create(TFile.prototype);
-      mockIndexFile.path = "Index.md";
+      mockIndexFile.path = "Wiki/index.md";
 
       const mockOrphanedFile = Object.create(TFile.prototype);
-      mockOrphanedFile.path = "orphaned.md";
+      mockOrphanedFile.path = "Wiki/orphaned.md";
 
       const mockExcludedFile = Object.create(TFile.prototype);
       mockExcludedFile.path = "incoming/raw-notes.md";
@@ -227,6 +228,30 @@ describe("SyncEngine", () => {
       expect(mockVault.trash).toHaveBeenCalledWith(mockOrphanedFile, true);
       expect(mockVault.trash).not.toHaveBeenCalledWith(mockIndexFile, true);
       expect(mockVault.trash).not.toHaveBeenCalledWith(mockExcludedFile, true);
+    });
+
+    test("skips pruning when pruneOrphanedFiles is enabled but no vaultSubfolder is configured", async () => {
+      settings.pruneOrphanedFiles = true;
+      settings.vaultSubfolder = "";
+      const warnSpy = jest.spyOn(console, "warn").mockImplementation();
+      mockGithub.getHeadSha.mockResolvedValue("head-sha-123");
+      mockGithub.getTree.mockResolvedValue({
+        truncated: false,
+        tree: [
+          { path: "wiki/index.md", type: "blob", sha: "sha-idx" },
+        ],
+      });
+      mockGithub.downloadFile.mockResolvedValue(new TextEncoder().encode("Index Content").buffer);
+
+      const mockOrphanedFile = Object.create(TFile.prototype);
+      mockOrphanedFile.path = "orphaned.md";
+      mockVault.getFiles.mockReturnValue([mockOrphanedFile]);
+
+      await engine.firstPull("head-sha-123");
+
+      expect(mockVault.trash).not.toHaveBeenCalledWith(mockOrphanedFile, true);
+      expect(warnSpy).toHaveBeenCalledWith("Wiki Sync: Pruning skipped because no Vault Subfolder is configured.");
+      warnSpy.mockRestore();
     });
 
     test("skips pruning orphaned local files in full pull when pruneOrphanedFiles is disabled", async () => {
@@ -313,6 +338,7 @@ describe("SyncEngine", () => {
 
     test("safety guard: skips pruning when no remote files are found to prevent vault wipe", async () => {
       settings.pruneOrphanedFiles = true;
+      settings.vaultSubfolder = "Wiki";
       mockGithub.getHeadSha.mockResolvedValue("head-sha-123");
       mockGithub.getTree.mockResolvedValue({
         truncated: false,
@@ -320,7 +346,7 @@ describe("SyncEngine", () => {
       });
 
       const mockLocalFile = Object.create(TFile.prototype);
-      mockLocalFile.path = "local.md";
+      mockLocalFile.path = "Wiki/local.md";
       mockVault.getFiles.mockReturnValue([mockLocalFile]);
 
       await engine.sync();
