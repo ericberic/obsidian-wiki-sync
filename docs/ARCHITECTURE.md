@@ -44,6 +44,8 @@ interface WikiSyncSettings {
 
 Phase 1 is a read-only GitHub mirror for mobile Obsidian. GitHub is authoritative for files it maps into the vault. The plugin does not track local edits, commit to GitHub, push files, maintain a manifest, or try to behave like Git.
 
+Manual "Pull now" always runs a full remote overwrite pass. This repairs local edits or deleted content even when the GitHub HEAD SHA has not changed. Background/open sync may use the stored SHA to skip work when the remote has not changed.
+
 ### First pull (no stored SHA)
 
 1. `GET /repos/{repo}/git/trees/{branch}?recursive=1`
@@ -57,7 +59,7 @@ Phase 1 is a read-only GitHub mirror for mobile Obsidian. GitHub is authoritativ
 
 ### Incremental pull (has stored SHA)
 
-1. Get current HEAD SHA — if unchanged, return early
+1. Get current HEAD SHA — if unchanged and this is not a forced manual pull, return early
 2. `GET /repos/{repo}/compare/{lastSha}...{currentSha}` → `files[]`
 3. **300-file cap:** if `files.length >= 300` the Compare API truncated the list — fall back to full first-pull logic rather than syncing an incomplete diff
 4. For each file: skip if outside `repoPath/`; strip `{repoPath}/` prefix → vault-relative path; apply `vaultSubfolder` if configured; skip if in `excludedPaths`; else download (added/modified) or `vault.trash()` (removed files only)

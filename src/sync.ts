@@ -37,9 +37,9 @@ export class SyncEngine {
     });
   }
 
-  async sync(): Promise<void> {
+  async sync(options: { forceFull?: boolean } = {}): Promise<void> {
     const headSha = await this.github.getHeadSha();
-    if (!this.settings.lastSyncedSha) {
+    if (options.forceFull || !this.settings.lastSyncedSha) {
       await this.firstPull(headSha);
     } else {
       await this.incrementalPull(headSha);
