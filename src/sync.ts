@@ -27,9 +27,9 @@ export class SyncEngine {
   }
 
   isExcluded(vaultPath: string): boolean {
-    const cleanPath = vaultPath.replace(/^\//, "").replace(/\/$/, "").toLowerCase();
+    const cleanPath = vaultPath.replace(/\\/g, "/").replace(/^\//, "").replace(/\/$/, "").toLowerCase();
     return this.settings.excludedPaths.some((entry) => {
-      const cleanEntry = entry.trim().replace(/^\//, "").replace(/\/$/, "").toLowerCase();
+      const cleanEntry = entry.trim().replace(/\\/g, "/").replace(/^\//, "").replace(/\/$/, "").toLowerCase();
       if (!cleanEntry) return false;
       return cleanPath === cleanEntry || cleanPath.startsWith(cleanEntry + "/");
     });
@@ -54,8 +54,15 @@ export class SyncEngine {
       currentPath = currentPath ? `${currentPath}/${parts[i]}` : parts[i];
       const folder = this.app.vault.getAbstractFileByPath(currentPath);
       if (folder && !(folder instanceof TFolder)) {
-        await this.app.vault.trash(folder, true);
-        await this.app.vault.createFolder(currentPath);
+        try {
+          await this.app.vault.trash(folder, true);
+          await this.app.vault.createFolder(currentPath);
+        } catch (err) {
+          const doubleCheck = this.app.vault.getAbstractFileByPath(currentPath);
+          if (!doubleCheck || !(doubleCheck instanceof TFolder)) {
+            throw err;
+          }
+        }
       } else if (!folder) {
         try {
           await this.app.vault.createFolder(currentPath);
@@ -271,11 +278,17 @@ export class SyncEngine {
     fn: (item: T) => Promise<void>
   ): Promise<void> {
     const queue = [...items];
+    let hasError = false;
     const workers = Array(Math.min(limit, queue.length)).fill(null).map(async () => {
-      while (queue.length > 0) {
+      while (queue.length > 0 && !hasError) {
         const item = queue.shift();
         if (item !== undefined) {
-          await fn(item);
+          try {
+            await fn(item);
+          } catch (err) {
+            hasError = true;
+            throw err;
+          }
         }
       }
     });

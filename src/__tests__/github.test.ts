@@ -159,4 +159,60 @@ describe("GitHubClient", () => {
       })
     );
   });
+
+  test("getHeadSha() encodes branch name with special characters", async () => {
+    const specialClient = new GitHubClient("ericberic/obsidian-wiki-sync", "feature/my branch #1", "fake-token");
+    mockRequestUrl.mockResolvedValueOnce({
+      status: 200,
+      json: {
+        object: {
+          sha: "abcdef1234567890",
+        },
+      },
+    });
+
+    const sha = await specialClient.getHeadSha();
+    expect(sha).toBe("abcdef1234567890");
+    expect(mockRequestUrl).toHaveBeenCalledWith(
+      expect.objectContaining({
+        url: "https://api.github.com/repos/ericberic/obsidian-wiki-sync/git/refs/heads/feature%2Fmy%20branch%20%231",
+      })
+    );
+  });
+
+  test("getContentsRecursive() encodes path segments and branch with special characters", async () => {
+    const specialClient = new GitHubClient("ericberic/obsidian-wiki-sync", "feature/my branch #1", "fake-token");
+    mockRequestUrl.mockResolvedValueOnce({
+      status: 200,
+      json: [
+        { path: "wiki/file 1.md", type: "file", sha: "f1" },
+      ],
+    });
+
+    const files = await specialClient.getContentsRecursive("wiki/my notes #new");
+    expect(files).toHaveLength(1);
+    expect(mockRequestUrl).toHaveBeenCalledWith(
+      expect.objectContaining({
+        url: "https://api.github.com/repos/ericberic/obsidian-wiki-sync/contents/wiki/my%20notes%20%23new?ref=feature%2Fmy%20branch%20%231",
+      })
+    );
+  });
+
+  test("uploadFile() encodes path segments with special characters", async () => {
+    mockRequestUrl.mockResolvedValueOnce({
+      status: 200,
+      json: {
+        content: {
+          sha: "new-sha",
+        },
+      },
+    });
+
+    await client.uploadFile("wiki/my notes #new/file 1.md", "content", "old-sha");
+    expect(mockRequestUrl).toHaveBeenCalledWith(
+      expect.objectContaining({
+        url: "https://api.github.com/repos/ericberic/obsidian-wiki-sync/contents/wiki/my%20notes%20%23new/file%201.md",
+      })
+    );
+  });
 });

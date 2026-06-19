@@ -62,7 +62,7 @@ export class GitHubClient {
   }
 
   async getHeadSha(): Promise<string> {
-    const url = `https://api.github.com/repos/${this.repo}/git/refs/heads/${this.branch}`;
+    const url = `https://api.github.com/repos/${this.repo}/git/refs/heads/${encodeURIComponent(this.branch)}`;
     const res = await requestUrl({
       url,
       method: "GET",
@@ -101,8 +101,9 @@ export class GitHubClient {
 
   async getContentsRecursive(path: string): Promise<RemoteFile[]> {
     const cleanPath = path.replace(/^\//, "").replace(/\/$/, "");
-    const pathPart = cleanPath ? `/${cleanPath}` : "";
-    const url = `https://api.github.com/repos/${this.repo}/contents${pathPart}?ref=${this.branch}`;
+    const encodedPath = cleanPath ? cleanPath.split("/").map(encodeURIComponent).join("/") : "";
+    const pathPart = encodedPath ? `/${encodedPath}` : "";
+    const url = `https://api.github.com/repos/${this.repo}/contents${pathPart}?ref=${encodeURIComponent(this.branch)}`;
     const res = await requestUrl({
       url,
       method: "GET",
@@ -208,7 +209,8 @@ export class GitHubClient {
   }
 
   async uploadFile(path: string, content: string, sha?: string): Promise<string> {
-    const url = `https://api.github.com/repos/${this.repo}/contents/${path}`;
+    const encodedPath = path.split("/").map(encodeURIComponent).join("/");
+    const url = `https://api.github.com/repos/${this.repo}/contents/${encodedPath}`;
     const body: Record<string, any> = {
       message: `Upload file ${path} via Wiki Sync`,
       content: utf8ToBase64(content),

@@ -104,7 +104,7 @@ export class WikiSyncSettingTab extends PluginSettingTab {
           .onChange(async (value) => {
             this.plugin.settings.excludedPaths = value
               .split(",")
-              .map((s) => s.trim())
+              .map((s) => s.trim().replace(/\\/g, "/"))
               .filter(Boolean);
             this.plugin.debouncedSaveSettings();
           })

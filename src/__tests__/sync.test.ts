@@ -121,6 +121,11 @@ describe("SyncEngine", () => {
       expect(engine.isExcluded("/incoming/")).toBe(true);
       expect(engine.isExcluded("/raw/nested")).toBe(true);
     });
+
+    test("handles backslashes as forward slashes", () => {
+      expect(engine.isExcluded("incoming\\nested\\note.md")).toBe(true);
+      expect(engine.isExcluded("raw\\note.md")).toBe(true);
+    });
   });
 
   describe("First Pull", () => {
@@ -549,6 +554,36 @@ describe("SyncEngine", () => {
       expect(mockVault.trash).toHaveBeenCalledWith(mockFile, true);
       expect(mockVault.createFolder).toHaveBeenCalledWith("nested");
       expect(mockVault.createBinary).toHaveBeenCalledWith("nested/file.md", anyArrayBuffer);
+    });
+  });
+
+  describe("Parallel Execution error handling", () => {
+    test("parallelLimit halts downloading other files if one fails", async () => {
+      mockGithub.getHeadSha.mockResolvedValue("head-sha-123");
+      
+      const treeFiles = Array.from({ length: 15 }, (_, i) => ({
+        path: `wiki/file${i}.md`,
+        type: "blob" as const,
+        sha: `sha-${i}`,
+      }));
+      
+      mockGithub.getTree.mockResolvedValue({
+        truncated: false,
+        tree: treeFiles,
+      });
+
+      // Let sha-0 fail, others succeed
+      mockGithub.downloadFile.mockImplementation(async (sha: string) => {
+        if (sha === "sha-0") {
+          throw new Error("Download failed");
+        }
+        return new TextEncoder().encode("content").buffer;
+      });
+
+      await expect(engine.sync()).rejects.toThrow("Download failed");
+
+      // Verify that not all 15 files were attempted to be downloaded (since concurrency limit is 5, so at most 5 started, but definitely not all 15)
+      expect(mockGithub.downloadFile.mock.calls.length).toBeLessThan(15);
     });
   });
 });

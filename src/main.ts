@@ -15,7 +15,7 @@ export default class WikiSyncPlugin extends Plugin {
 
   debouncedSaveSettings = debounce(async () => {
     await this.saveSettings();
-  }, 1000, true);
+  }, 1000);
 
   async onload(): Promise<void> {
     await this.loadSettings();
@@ -57,6 +57,12 @@ export default class WikiSyncPlugin extends Plugin {
       this.app.workspace.onLayoutReady(() => {
         this.runSync(true);
       });
+    }
+  }
+
+  onunload(): void {
+    if (this.outboxManager) {
+      this.outboxManager.destroy();
     }
   }
 
