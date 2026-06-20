@@ -253,7 +253,7 @@ export class SyncEngine {
       const vaultPathLower = vaultPath.toLowerCase();
 
       // Check if file is inside the vault subfolder
-      if (!this.cleanPath(vaultPath).startsWith(cleanSubfolderLower + "/")) {
+      if (!vaultPathLower.startsWith(cleanSubfolderLower + "/")) {
         continue;
       }
 
@@ -269,7 +269,7 @@ export class SyncEngine {
     }
   }
 
-  private async cleanEmptyFolders(folderPath: string): Promise<boolean> {
+  private async cleanEmptyFolders(folderPath: string, subfolderRoot?: string): Promise<boolean> {
     if (!folderPath) {
       return false;
     }
@@ -280,6 +280,7 @@ export class SyncEngine {
       return false;
     }
 
+    const root = subfolderRoot ?? this.cleanVaultSubfolder();
     let hasContent = false;
     const children = [...folder.children];
 
@@ -289,7 +290,7 @@ export class SyncEngine {
           hasContent = true;
           continue;
         }
-        const childDeleted = await this.cleanEmptyFolders(child.path);
+        const childDeleted = await this.cleanEmptyFolders(child.path, root);
         if (!childDeleted) {
           hasContent = true;
         }
@@ -298,8 +299,7 @@ export class SyncEngine {
       }
     }
 
-    const subfolderRoot = this.cleanVaultSubfolder();
-    if (!hasContent && folderPath.toLowerCase() !== subfolderRoot.toLowerCase()) {
+    if (!hasContent && folderPath.toLowerCase() !== root.toLowerCase()) {
       await this.app.vault.trash(folder, true);
       return true;
     }
