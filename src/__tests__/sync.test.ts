@@ -14,6 +14,7 @@ describe("SyncEngine", () => {
   let mockOnStatusUpdate: jest.Mock;
   let filesByPath: Map<string, any>;
   let foldersByPath: Map<string, any>;
+  let rootFolder: any;
 
   const isArrayBuffer = (data: any) =>
     data instanceof ArrayBuffer ||
@@ -54,10 +55,49 @@ describe("SyncEngine", () => {
     return folder;
   }
 
+  function buildHierarchy() {
+    // Clear all children first
+    for (const folder of foldersByPath.values()) {
+      folder.children = [];
+    }
+
+    // Go through all files and add them to their parent's children
+    for (const file of filesByPath.values()) {
+      const parts = file.path.split("/");
+      if (parts.length > 1) {
+        const parentPath = parts.slice(0, -1).join("/");
+        const parentFolder = foldersByPath.get(parentPath);
+        if (parentFolder) {
+          parentFolder.children.push(file);
+        }
+      } else {
+        rootFolder.children.push(file);
+      }
+    }
+
+    // Go through all folders and add them to their parent's children
+    for (const folder of foldersByPath.values()) {
+      if (folder.path === "") continue;
+      const parts = folder.path.split("/");
+      if (parts.length > 1) {
+        const parentPath = parts.slice(0, -1).join("/");
+        const parentFolder = foldersByPath.get(parentPath);
+        if (parentFolder) {
+          parentFolder.children.push(folder);
+        }
+      } else {
+        rootFolder.children.push(folder);
+      }
+    }
+  }
+
   beforeEach(() => {
     jest.clearAllMocks();
     filesByPath = new Map();
     foldersByPath = new Map();
+    rootFolder = makeFolder("");
+    rootFolder.path = "";
+    foldersByPath.set("", rootFolder);
 
     mockVault = {
       create: jest.fn().mockImplementation(async (_path: string, data: any) => {
@@ -87,6 +127,9 @@ describe("SyncEngine", () => {
       }),
       getAbstractFileByPath: jest.fn().mockImplementation((path: string) => {
         return filesByPath.get(path) || foldersByPath.get(path) || null;
+      }),
+      getRoot: jest.fn().mockImplementation(() => {
+        return rootFolder;
       }),
       createFolder: jest.fn().mockImplementation(async (path: string) => {
         if (filesByPath.has(path)) {
@@ -401,6 +444,138 @@ describe("SyncEngine", () => {
       expect(mockVault.trash).toHaveBeenCalledWith(file, true);
       expect(mockVault.createFolder).toHaveBeenCalledWith("nested");
       expect(mockVault.createBinary).toHaveBeenCalledWith("nested/file.md", anyArrayBuffer);
+    });
+  });
+
+  describe("stale file and folder cleanup", () => {
+    test("firstPull prunes stale files inside vaultSubfolder if configured", async () => {
+      settings.vaultSubfolder = "wiki-mirror";
+      engine = new SyncEngine(mockApp as unknown as App, settings, mockGithub, mockOnStatusUpdate);
+
+      addFile("wiki-mirror/stale-file.md");
+      addFolder("wiki-mirror/nested");
+      addFile("wiki-mirror/nested/stale-nested.md");
+      addFile("wiki-mirror/inside.md");
+      addFile("outside-subfolder.md");
+
+      buildHierarchy();
+
+      mockGithub.getHeadSha.mockResolvedValue("head-sha-123");
+      mockGithub.getTree.mockResolvedValue({
+        truncated: false,
+        tree: [{ path: "wiki/inside.md", type: "blob", sha: "sha-inside" }],
+      });
+      mockGithub.downloadFile.mockResolvedValue(toArrayBuffer("Inside Content"));
+
+      await engine.sync();
+
+      expect(filesByPath.has("wiki-mirror/inside.md")).toBe(true);
+      expect(filesByPath.has("outside-subfolder.md")).toBe(true);
+      expect(filesByPath.has("wiki-mirror/stale-file.md")).toBe(false);
+      expect(filesByPath.has("wiki-mirror/nested/stale-nested.md")).toBe(false);
+    });
+
+    test("firstPull does not prune stale files if vaultSubfolder is not configured", async () => {
+      settings.vaultSubfolder = "";
+      engine = new SyncEngine(mockApp as unknown as App, settings, mockGithub, mockOnStatusUpdate);
+
+      addFile("stale-file.md");
+      addFile("inside.md");
+
+      buildHierarchy();
+
+      mockGithub.getHeadSha.mockResolvedValue("head-sha-123");
+      mockGithub.getTree.mockResolvedValue({
+        truncated: false,
+        tree: [{ path: "wiki/inside.md", type: "blob", sha: "sha-inside" }],
+      });
+      mockGithub.downloadFile.mockResolvedValue(toArrayBuffer("Inside Content"));
+
+      await engine.sync();
+
+      expect(filesByPath.has("inside.md")).toBe(true);
+      expect(filesByPath.has("stale-file.md")).toBe(true);
+    });
+
+    test("firstPull preserves excluded files even when inside vaultSubfolder", async () => {
+      settings.vaultSubfolder = "wiki-mirror";
+      settings.excludedPaths.push("wiki-mirror/raw");
+      engine = new SyncEngine(mockApp as unknown as App, settings, mockGithub, mockOnStatusUpdate);
+
+      addFolder("wiki-mirror/raw");
+      addFile("wiki-mirror/raw/some-excluded.md");
+      addFile("wiki-mirror/inside.md");
+
+      buildHierarchy();
+
+      mockGithub.getHeadSha.mockResolvedValue("head-sha-123");
+      mockGithub.getTree.mockResolvedValue({
+        truncated: false,
+        tree: [{ path: "wiki/inside.md", type: "blob", sha: "sha-inside" }],
+      });
+      mockGithub.downloadFile.mockResolvedValue(toArrayBuffer("Inside Content"));
+
+      await engine.sync();
+
+      expect(filesByPath.has("wiki-mirror/inside.md")).toBe(true);
+      expect(filesByPath.has("wiki-mirror/raw/some-excluded.md")).toBe(true);
+    });
+
+    test("cleanEmptyFolders removes empty directories recursively but preserves non-empty, excluded, or root ones", async () => {
+      settings.vaultSubfolder = "wiki-mirror";
+      engine = new SyncEngine(mockApp as unknown as App, settings, mockGithub, mockOnStatusUpdate);
+
+      // Create folder structure
+      addFolder("wiki-mirror");
+      addFolder("wiki-mirror/empty-dir");
+      addFolder("wiki-mirror/empty-dir/nested-empty");
+      addFolder("wiki-mirror/non-empty-dir");
+      addFile("wiki-mirror/non-empty-dir/file.md");
+      addFolder("wiki-mirror/excluded-dir"); // excluded path will match settings.excludedPaths
+      settings.excludedPaths.push("wiki-mirror/excluded-dir");
+
+      // Re-initialize engine to reload cleanExcludedPaths
+      engine = new SyncEngine(mockApp as unknown as App, settings, mockGithub, mockOnStatusUpdate);
+
+      buildHierarchy();
+
+      mockGithub.getHeadSha.mockResolvedValue("head-sha-123");
+      mockGithub.getTree.mockResolvedValue({
+        truncated: false,
+        tree: [{ path: "wiki/non-empty-dir/file.md", type: "blob", sha: "sha-file" }],
+      });
+      mockGithub.downloadFile.mockResolvedValue(toArrayBuffer("File Content"));
+
+      await engine.sync();
+
+      // empty-dir and nested-empty should be deleted
+      expect(foldersByPath.has("wiki-mirror/empty-dir")).toBe(false);
+      expect(foldersByPath.has("wiki-mirror/empty-dir/nested-empty")).toBe(false);
+
+      // non-empty-dir, excluded-dir, and wiki-mirror (subfolder root) should be preserved
+      expect(foldersByPath.has("wiki-mirror/non-empty-dir")).toBe(true);
+      expect(foldersByPath.has("wiki-mirror/excluded-dir")).toBe(true);
+      expect(foldersByPath.has("wiki-mirror")).toBe(true);
+    });
+
+    test("cleanEmptyFolders returns early and does not delete anything if vaultSubfolder is not configured", async () => {
+      settings.vaultSubfolder = "";
+      engine = new SyncEngine(mockApp as unknown as App, settings, mockGithub, mockOnStatusUpdate);
+
+      addFolder("some-empty-dir");
+      buildHierarchy();
+
+      mockGithub.getHeadSha.mockResolvedValue("head-sha-123");
+      mockGithub.getTree.mockResolvedValue({
+        truncated: false,
+        tree: [{ path: "wiki/index.md", type: "blob", sha: "sha-idx" }],
+      });
+      mockGithub.downloadFile.mockResolvedValue(toArrayBuffer("Content"));
+
+      await engine.sync();
+
+      // some-empty-dir should be preserved because empty vaultSubfolder guards against empty directory pruning
+      expect(foldersByPath.has("some-empty-dir")).toBe(true);
     });
   });
 });
