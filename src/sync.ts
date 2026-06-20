@@ -270,9 +270,11 @@ export class SyncEngine {
   }
 
   private async cleanEmptyFolders(folderPath: string): Promise<boolean> {
-    const folder = folderPath === ""
-      ? this.app.vault.getRoot()
-      : this.app.vault.getAbstractFileByPath(folderPath);
+    if (!folderPath) {
+      return false;
+    }
+
+    const folder = this.app.vault.getAbstractFileByPath(folderPath);
 
     if (!(folder instanceof TFolder)) {
       return false;
@@ -297,7 +299,7 @@ export class SyncEngine {
     }
 
     const subfolderRoot = this.cleanVaultSubfolder();
-    if (!hasContent && folderPath !== "" && folderPath.toLowerCase() !== subfolderRoot.toLowerCase()) {
+    if (!hasContent && folderPath.toLowerCase() !== subfolderRoot.toLowerCase()) {
       await this.app.vault.trash(folder, true);
       return true;
     }

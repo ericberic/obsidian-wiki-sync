@@ -557,5 +557,25 @@ describe("SyncEngine", () => {
       expect(foldersByPath.has("wiki-mirror/excluded-dir")).toBe(true);
       expect(foldersByPath.has("wiki-mirror")).toBe(true);
     });
+
+    test("cleanEmptyFolders returns early and does not delete anything if vaultSubfolder is not configured", async () => {
+      settings.vaultSubfolder = "";
+      engine = new SyncEngine(mockApp as unknown as App, settings, mockGithub, mockOnStatusUpdate);
+
+      addFolder("some-empty-dir");
+      buildHierarchy();
+
+      mockGithub.getHeadSha.mockResolvedValue("head-sha-123");
+      mockGithub.getTree.mockResolvedValue({
+        truncated: false,
+        tree: [{ path: "wiki/index.md", type: "blob", sha: "sha-idx" }],
+      });
+      mockGithub.downloadFile.mockResolvedValue(toArrayBuffer("Content"));
+
+      await engine.sync();
+
+      // some-empty-dir should be preserved because empty vaultSubfolder guards against empty directory pruning
+      expect(foldersByPath.has("some-empty-dir")).toBe(true);
+    });
   });
 });
