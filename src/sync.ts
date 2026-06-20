@@ -8,6 +8,12 @@ export interface SyncStatus {
   count: number;
 }
 
+export interface SyncResult {
+  added: number;
+  modified: number;
+  removed: number;
+}
+
 export class SyncEngine {
   private app: App;
   private settings: WikiSyncSettings;
@@ -37,35 +43,41 @@ export class SyncEngine {
     });
   }
 
-  async sync(options: { forceFull?: boolean } = {}): Promise<void> {
+  async sync(options: { forceFull?: boolean } = {}): Promise<SyncResult> {
     const headSha = await this.github.getHeadSha();
     if (options.forceFull || !this.settings.lastSyncedSha) {
-      await this.firstPull(headSha);
+      return this.firstPull(headSha);
     } else {
-      await this.incrementalPull(headSha);
+      return this.incrementalPull(headSha);
     }
   }
 
-  async firstPull(headSha: string): Promise<void> {
+  async firstPull(headSha: string): Promise<SyncResult> {
     const files = await this.getRemoteFiles(headSha);
     const filtered = this.filterRemoteFiles(files);
     const sorted = this.sortIndexFirst(filtered);
 
+    let added = 0;
+    let modified = 0;
     for (const file of sorted) {
-      await this.downloadAndWriteFile(this.getVaultPath(file.path), file.sha);
+      const isAdded = await this.downloadAndWriteFile(this.getVaultPath(file.path), file.sha);
+      if (isAdded) added++;
+      else modified++;
     }
 
-    await this.pruneStaleFiles(filtered);
+    const removed = await this.pruneStaleFiles(filtered);
     await this.cleanEmptyFolders(this.cleanVaultSubfolder());
 
     this.settings.lastSyncedSha = headSha;
     this.updateStatus(headSha, this.getSyncedFilesCount());
+
+    return { added, modified, removed };
   }
 
-  async incrementalPull(headSha: string): Promise<void> {
+  async incrementalPull(headSha: string): Promise<SyncResult> {
     if (headSha === this.settings.lastSyncedSha) {
       this.updateStatus(headSha, this.getSyncedFilesCount());
-      return;
+      return { added: 0, modified: 0, removed: 0 };
     }
 
     let changedFiles: ChangedFile[];
@@ -75,21 +87,31 @@ export class SyncEngine {
         headSha
       );
     } catch (err) {
-      await this.firstPull(headSha);
-      return;
+      return this.firstPull(headSha);
     }
 
     if (changedFiles.length >= 300) {
-      await this.firstPull(headSha);
-      return;
+      return this.firstPull(headSha);
     }
+
+    let added = 0;
+    let modified = 0;
+    let removed = 0;
 
     for (const change of this.filterChangedFiles(changedFiles)) {
       const vaultPath = this.getVaultPath(change.path);
       if (change.status === "removed") {
-        await this.trashFileIfPresent(vaultPath);
+        const wasTrashed = await this.trashFileIfPresent(vaultPath);
+        if (wasTrashed) {
+          removed++;
+        }
       } else {
-        await this.downloadAndWriteFile(vaultPath, change.sha);
+        const isAdded = await this.downloadAndWriteFile(vaultPath, change.sha);
+        if (isAdded) {
+          added++;
+        } else {
+          modified++;
+        }
       }
     }
 
@@ -97,6 +119,8 @@ export class SyncEngine {
 
     this.settings.lastSyncedSha = headSha;
     this.updateStatus(headSha, this.getSyncedFilesCount());
+
+    return { added, modified, removed };
   }
 
   private async getRemoteFiles(headSha: string): Promise<RemoteFile[]> {
@@ -155,27 +179,30 @@ export class SyncEngine {
     return cleanSubfolder ? `${cleanSubfolder}/${pathInVault}` : pathInVault;
   }
 
-  private async downloadAndWriteFile(vaultPath: string, sha: string): Promise<void> {
+  private async downloadAndWriteFile(vaultPath: string, sha: string): Promise<boolean> {
     const content = await this.github.downloadFile(sha);
     await this.ensureFolderExists(vaultPath);
 
     const existingFile = this.app.vault.getAbstractFileByPath(vaultPath);
     if (existingFile instanceof TFile) {
       await this.app.vault.modifyBinary(existingFile, content);
-      return;
+      return false;
     }
 
     if (existingFile) {
       await this.app.vault.trash(existingFile, true);
     }
     await this.app.vault.createBinary(vaultPath, content);
+    return true;
   }
 
-  private async trashFileIfPresent(vaultPath: string): Promise<void> {
+  private async trashFileIfPresent(vaultPath: string): Promise<boolean> {
     const existingFile = this.app.vault.getAbstractFileByPath(vaultPath);
     if (existingFile instanceof TFile) {
       await this.app.vault.trash(existingFile, true);
+      return true;
     }
+    return false;
   }
 
   private async ensureFolderExists(vaultPath: string): Promise<void> {
@@ -237,10 +264,10 @@ export class SyncEngine {
     return this.cleanConfiguredPath(path).toLowerCase();
   }
 
-  private async pruneStaleFiles(remoteFiles: RemoteFile[]): Promise<void> {
+  private async pruneStaleFiles(remoteFiles: RemoteFile[]): Promise<number> {
     const cleanSubfolder = this.cleanVaultSubfolder();
-    if (!cleanSubfolder) {
-      return;
+    if (!cleanSubfolder && !this.settings.allowDeleteAtVaultRoot) {
+      return 0;
     }
 
     const cleanSubfolderLower = cleanSubfolder.toLowerCase();
@@ -248,12 +275,13 @@ export class SyncEngine {
       remoteFiles.map((file) => this.getVaultPath(file.path).toLowerCase())
     );
 
+    let deletedCount = 0;
     for (const file of this.app.vault.getFiles()) {
       const vaultPath = file.path.replace(/\\/g, "/");
       const vaultPathLower = vaultPath.toLowerCase();
 
       // Check if file is inside the vault subfolder
-      if (!vaultPathLower.startsWith(cleanSubfolderLower + "/")) {
+      if (cleanSubfolderLower && !vaultPathLower.startsWith(cleanSubfolderLower + "/")) {
         continue;
       }
 
@@ -265,22 +293,28 @@ export class SyncEngine {
       // If the file is not in the remote file set, delete it
       if (!remotePaths.has(vaultPathLower)) {
         await this.app.vault.trash(file, true);
+        deletedCount++;
       }
     }
+    return deletedCount;
   }
 
   private async cleanEmptyFolders(folderPath: string, subfolderRoot?: string): Promise<boolean> {
-    if (!folderPath) {
+    const root = subfolderRoot ?? this.cleanVaultSubfolder();
+
+    // Guard against scanning the root vault if not configured and not permitted
+    if (folderPath === "" && !this.settings.allowDeleteAtVaultRoot) {
       return false;
     }
 
-    const folder = this.app.vault.getAbstractFileByPath(folderPath);
+    const folder = folderPath === ""
+      ? this.app.vault.getRoot()
+      : this.app.vault.getAbstractFileByPath(folderPath);
 
     if (!(folder instanceof TFolder)) {
       return false;
     }
 
-    const root = subfolderRoot ?? this.cleanVaultSubfolder();
     let hasContent = false;
     const children = [...folder.children];
 
@@ -299,7 +333,7 @@ export class SyncEngine {
       }
     }
 
-    if (!hasContent && folderPath.toLowerCase() !== root.toLowerCase()) {
+    if (!hasContent && folderPath !== "" && folderPath.toLowerCase() !== root.toLowerCase()) {
       await this.app.vault.trash(folder, true);
       return true;
     }

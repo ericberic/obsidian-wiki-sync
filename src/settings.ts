@@ -124,6 +124,18 @@ export class WikiSyncSettingTab extends PluginSettingTab {
       );
 
     new Setting(containerEl)
+      .setName("Allow Delete at Vault Root")
+      .setDesc("DANGEROUS: If Vault Subfolder is empty, local-only files/folders at the vault root will be deleted to exactly match GitHub.")
+      .addToggle((toggle) =>
+        toggle
+          .setValue(this.plugin.settings.allowDeleteAtVaultRoot)
+          .onChange(async (value) => {
+            this.plugin.settings.allowDeleteAtVaultRoot = value;
+            await this.plugin.saveSettings();
+          })
+      );
+
+    new Setting(containerEl)
       .setName("Reset Sync State")
       .setDesc("Clear the cached last synced commit SHA. The next sync will run a full first pull.")
       .addButton((button) =>
