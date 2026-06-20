@@ -55,6 +55,9 @@ export class SyncEngine {
       await this.downloadAndWriteFile(this.getVaultPath(file.path), file.sha);
     }
 
+    await this.pruneStaleFiles(filtered);
+    await this.cleanEmptyFolders(this.cleanVaultSubfolder());
+
     this.settings.lastSyncedSha = headSha;
     this.updateStatus(headSha, this.getSyncedFilesCount());
   }
@@ -89,6 +92,8 @@ export class SyncEngine {
         await this.downloadAndWriteFile(vaultPath, change.sha);
       }
     }
+
+    await this.cleanEmptyFolders(this.cleanVaultSubfolder());
 
     this.settings.lastSyncedSha = headSha;
     this.updateStatus(headSha, this.getSyncedFilesCount());
@@ -230,5 +235,73 @@ export class SyncEngine {
 
   private cleanPath(path: string): string {
     return this.cleanConfiguredPath(path).toLowerCase();
+  }
+
+  private async pruneStaleFiles(remoteFiles: RemoteFile[]): Promise<void> {
+    const cleanSubfolder = this.cleanVaultSubfolder();
+    if (!cleanSubfolder) {
+      return;
+    }
+
+    const cleanSubfolderLower = cleanSubfolder.toLowerCase();
+    const remotePaths = new Set(
+      remoteFiles.map((file) => this.getVaultPath(file.path).toLowerCase())
+    );
+
+    for (const file of this.app.vault.getFiles()) {
+      const vaultPath = file.path.replace(/\\/g, "/");
+      const vaultPathLower = vaultPath.toLowerCase();
+
+      // Check if file is inside the vault subfolder
+      if (!this.cleanPath(vaultPath).startsWith(cleanSubfolderLower + "/")) {
+        continue;
+      }
+
+      // Skip excluded files
+      if (this.isExcluded(vaultPath)) {
+        continue;
+      }
+
+      // If the file is not in the remote file set, delete it
+      if (!remotePaths.has(vaultPathLower)) {
+        await this.app.vault.trash(file, true);
+      }
+    }
+  }
+
+  private async cleanEmptyFolders(folderPath: string): Promise<boolean> {
+    const folder = folderPath === ""
+      ? this.app.vault.getRoot()
+      : this.app.vault.getAbstractFileByPath(folderPath);
+
+    if (!(folder instanceof TFolder)) {
+      return false;
+    }
+
+    let hasContent = false;
+    const children = [...folder.children];
+
+    for (const child of children) {
+      if (child instanceof TFolder) {
+        if (this.isExcluded(child.path)) {
+          hasContent = true;
+          continue;
+        }
+        const childDeleted = await this.cleanEmptyFolders(child.path);
+        if (!childDeleted) {
+          hasContent = true;
+        }
+      } else {
+        hasContent = true;
+      }
+    }
+
+    const subfolderRoot = this.cleanVaultSubfolder();
+    if (!hasContent && folderPath !== "" && folderPath.toLowerCase() !== subfolderRoot.toLowerCase()) {
+      await this.app.vault.trash(folder, true);
+      return true;
+    }
+
+    return false;
   }
 }
