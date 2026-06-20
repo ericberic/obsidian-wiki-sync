@@ -9,6 +9,7 @@ export interface WikiSyncSettings {
   autoSyncIntervalMinutes: number;  // default: 0 (disabled)
   excludedPaths: string[];          // default: ["incoming", "_outbox", "raw"]
   lastSyncTimestamp?: number;       // default: 0
+  allowDeleteAtVaultRoot: boolean;  // allow deleting root-level files and folders when vaultSubfolder is empty
 }
 
 export const DEFAULT_SETTINGS: WikiSyncSettings = {
@@ -21,7 +22,8 @@ export const DEFAULT_SETTINGS: WikiSyncSettings = {
   syncOnOpen: true,
   autoSyncIntervalMinutes: 0,
   excludedPaths: ["incoming", "_outbox", "raw"],
-  lastSyncTimestamp: 0
+  lastSyncTimestamp: 0,
+  allowDeleteAtVaultRoot: false
 };
 
 export interface RemoteFile {

@@ -157,6 +157,7 @@ describe("SyncEngine", () => {
       autoSyncIntervalMinutes: 30,
       excludedPaths: ["incoming", "_outbox", "raw"],
       lastSyncTimestamp: 0,
+      allowDeleteAtVaultRoot: false
     };
 
     mockGithub = new GitHubClient("", "", "") as jest.Mocked<GitHubClient>;
@@ -206,8 +207,9 @@ describe("SyncEngine", () => {
         return toArrayBuffer("");
       });
 
-      await engine.sync();
+      const result = await engine.sync();
 
+      expect(result).toEqual({ added: 3, modified: 0, removed: 0 });
       const calls = mockVault.createBinary.mock.calls;
       expect(calls).toHaveLength(3);
       expect(calls[0][0]).toBe("index.md");
@@ -344,8 +346,9 @@ describe("SyncEngine", () => {
       });
       mockGithub.downloadFile.mockResolvedValue(toArrayBuffer("Remote Content"));
 
-      await engine.sync({ forceFull: true });
+      const result = await engine.sync({ forceFull: true });
 
+      expect(result).toEqual({ added: 0, modified: 1, removed: 0 });
       expect(mockGithub.getChangedFiles).not.toHaveBeenCalled();
       expect(mockGithub.getTree).toHaveBeenCalledWith("old-sha", true);
       expect(mockVault.modifyBinary).toHaveBeenCalledWith(damagedFile, anyArrayBuffer);
@@ -365,8 +368,9 @@ describe("SyncEngine", () => {
       ]);
       mockGithub.downloadFile.mockResolvedValue(toArrayBuffer("File Content"));
 
-      await engine.sync();
+      const result = await engine.sync();
 
+      expect(result).toEqual({ added: 1, modified: 1, removed: 1 });
       expect(mockVault.createBinary).toHaveBeenCalledWith("added.md", anyArrayBuffer);
       expect(mockVault.modifyBinary).toHaveBeenCalledWith(modified, anyArrayBuffer);
       expect(mockVault.trash).toHaveBeenCalledWith(removed, true);
@@ -576,6 +580,76 @@ describe("SyncEngine", () => {
 
       // some-empty-dir should be preserved because empty vaultSubfolder guards against empty directory pruning
       expect(foldersByPath.has("some-empty-dir")).toBe(true);
+    });
+
+    test("firstPull prunes stale files at vault root when allowDeleteAtVaultRoot is enabled", async () => {
+      settings.vaultSubfolder = "";
+      (settings as any).allowDeleteAtVaultRoot = true;
+      engine = new SyncEngine(mockApp as unknown as App, settings, mockGithub, mockOnStatusUpdate);
+
+      addFile("stale-file.md");
+      addFile("inside.md");
+
+      buildHierarchy();
+
+      mockGithub.getHeadSha.mockResolvedValue("head-sha-123");
+      mockGithub.getTree.mockResolvedValue({
+        truncated: false,
+        tree: [{ path: "wiki/inside.md", type: "blob", sha: "sha-inside" }],
+      });
+      mockGithub.downloadFile.mockResolvedValue(toArrayBuffer("Inside Content"));
+
+      await engine.sync();
+
+      expect(filesByPath.has("inside.md")).toBe(true);
+      expect(filesByPath.has("stale-file.md")).toBe(false);
+    });
+
+    test("firstPull does not prune stale files at vault root when allowDeleteAtVaultRoot is disabled", async () => {
+      settings.vaultSubfolder = "";
+      (settings as any).allowDeleteAtVaultRoot = false;
+      engine = new SyncEngine(mockApp as unknown as App, settings, mockGithub, mockOnStatusUpdate);
+
+      addFile("stale-file.md");
+      addFile("inside.md");
+
+      buildHierarchy();
+
+      mockGithub.getHeadSha.mockResolvedValue("head-sha-123");
+      mockGithub.getTree.mockResolvedValue({
+        truncated: false,
+        tree: [{ path: "wiki/inside.md", type: "blob", sha: "sha-inside" }],
+      });
+      mockGithub.downloadFile.mockResolvedValue(toArrayBuffer("Inside Content"));
+
+      await engine.sync();
+
+      expect(filesByPath.has("inside.md")).toBe(true);
+      expect(filesByPath.has("stale-file.md")).toBe(true);
+    });
+
+    test("cleanEmptyFolders removes empty directories at vault root when allowDeleteAtVaultRoot is enabled", async () => {
+      settings.vaultSubfolder = "";
+      (settings as any).allowDeleteAtVaultRoot = true;
+      engine = new SyncEngine(mockApp as unknown as App, settings, mockGithub, mockOnStatusUpdate);
+
+      addFolder("some-empty-dir");
+      addFolder("some-non-empty-dir");
+      addFile("some-non-empty-dir/file.md");
+
+      buildHierarchy();
+
+      mockGithub.getHeadSha.mockResolvedValue("head-sha-123");
+      mockGithub.getTree.mockResolvedValue({
+        truncated: false,
+        tree: [{ path: "wiki/some-non-empty-dir/file.md", type: "blob", sha: "sha-file" }],
+      });
+      mockGithub.downloadFile.mockResolvedValue(toArrayBuffer("Content"));
+
+      await engine.sync();
+
+      expect(foldersByPath.has("some-empty-dir")).toBe(false);
+      expect(foldersByPath.has("some-non-empty-dir")).toBe(true);
     });
   });
 });
