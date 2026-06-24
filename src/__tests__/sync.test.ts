@@ -142,6 +142,7 @@ describe("SyncEngine", () => {
       getFiles: jest.fn().mockImplementation(() => Array.from(filesByPath.values())),
       adapter: {
         writeBinary: jest.fn().mockResolvedValue(undefined),
+        exists: jest.fn().mockResolvedValue(true),
       },
     };
 

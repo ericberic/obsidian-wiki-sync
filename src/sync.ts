@@ -194,9 +194,12 @@ export class SyncEngine {
     }
     try {
       await this.app.vault.createBinary(vaultPath, content);
-    } catch {
-      // On mobile the vault cache can desync from the filesystem — overwrite via adapter
-      await this.app.vault.adapter.writeBinary(vaultPath, content);
+    } catch (err) {
+      if (await this.app.vault.adapter.exists(vaultPath)) {
+        await this.app.vault.adapter.writeBinary(vaultPath, content);
+      } else {
+        throw err;
+      }
     }
     return true;
   }
@@ -222,8 +225,10 @@ export class SyncEngine {
       }
       try {
         await this.app.vault.createFolder(currentPath);
-      } catch {
-        // Folder exists on disk but not in vault cache (common on mobile)
+      } catch (err) {
+        if (!(await this.app.vault.adapter.exists(currentPath))) {
+          throw err;
+        }
       }
     }
   }
