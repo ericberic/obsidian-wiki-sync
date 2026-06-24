@@ -140,6 +140,10 @@ describe("SyncEngine", () => {
         }
       }),
       getFiles: jest.fn().mockImplementation(() => Array.from(filesByPath.values())),
+      adapter: {
+        writeBinary: jest.fn().mockResolvedValue(undefined),
+        exists: jest.fn().mockResolvedValue(true),
+      },
     };
 
     mockApp = {
@@ -650,6 +654,63 @@ describe("SyncEngine", () => {
 
       expect(foldersByPath.has("some-empty-dir")).toBe(false);
       expect(foldersByPath.has("some-non-empty-dir")).toBe(true);
+    });
+  });
+
+  describe("stale vault cache recovery (mobile)", () => {
+    test("createFolder failure is ignored when folder exists on disk but not in vault cache", async () => {
+      mockVault.createFolder.mockRejectedValue(new Error("File already exists."));
+      mockGithub.getHeadSha.mockResolvedValue("head-sha-123");
+      mockGithub.getTree.mockResolvedValue({
+        truncated: false,
+        tree: [{ path: "wiki/notes/page.md", type: "blob", sha: "sha-page" }],
+      });
+      mockGithub.downloadFile.mockResolvedValue(toArrayBuffer("Page Content"));
+
+      const result = await engine.sync();
+
+      expect(result.added).toBe(1);
+      expect(mockVault.createFolder).toHaveBeenCalledWith("notes");
+    });
+
+    test("createBinary failure falls back to adapter.writeBinary when file exists on disk but not in cache", async () => {
+      mockVault.createBinary.mockRejectedValue(new Error("File already exists."));
+      mockGithub.getHeadSha.mockResolvedValue("head-sha-123");
+      mockGithub.getTree.mockResolvedValue({
+        truncated: false,
+        tree: [{ path: "wiki/index.md", type: "blob", sha: "sha-idx" }],
+      });
+      mockGithub.downloadFile.mockResolvedValue(toArrayBuffer("Index Content"));
+
+      const result = await engine.sync();
+
+      expect(result.added).toBe(1);
+      expect(mockVault.createBinary).toHaveBeenCalledWith("index.md", anyArrayBuffer);
+      expect(mockVault.adapter.writeBinary).toHaveBeenCalledWith("index.md", anyArrayBuffer);
+    });
+
+    test("sync completes and prunes stale files even after cache-miss recoveries", async () => {
+      settings.vaultSubfolder = "wiki-mirror";
+      engine = new SyncEngine(mockApp as unknown as App, settings, mockGithub, mockOnStatusUpdate);
+
+      addFile("wiki-mirror/stale.md");
+      buildHierarchy();
+
+      mockVault.createFolder.mockRejectedValue(new Error("File already exists."));
+      mockVault.createBinary.mockRejectedValue(new Error("File already exists."));
+      mockGithub.getHeadSha.mockResolvedValue("head-sha-123");
+      mockGithub.getTree.mockResolvedValue({
+        truncated: false,
+        tree: [{ path: "wiki/notes/page.md", type: "blob", sha: "sha-page" }],
+      });
+      mockGithub.downloadFile.mockResolvedValue(toArrayBuffer("Page Content"));
+
+      const result = await engine.sync();
+
+      expect(result.added).toBe(1);
+      expect(result.removed).toBe(1);
+      expect(mockVault.adapter.writeBinary).toHaveBeenCalledWith("wiki-mirror/notes/page.md", anyArrayBuffer);
+      expect(filesByPath.has("wiki-mirror/stale.md")).toBe(false);
     });
   });
 });

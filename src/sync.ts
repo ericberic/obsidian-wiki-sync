@@ -192,7 +192,15 @@ export class SyncEngine {
     if (existingFile) {
       await this.app.vault.trash(existingFile, true);
     }
-    await this.app.vault.createBinary(vaultPath, content);
+    try {
+      await this.app.vault.createBinary(vaultPath, content);
+    } catch (err) {
+      if (await this.app.vault.adapter.exists(vaultPath)) {
+        await this.app.vault.adapter.writeBinary(vaultPath, content);
+      } else {
+        throw err;
+      }
+    }
     return true;
   }
 
@@ -215,7 +223,13 @@ export class SyncEngine {
       if (existing) {
         await this.app.vault.trash(existing, true);
       }
-      await this.app.vault.createFolder(currentPath);
+      try {
+        await this.app.vault.createFolder(currentPath);
+      } catch (err) {
+        if (!(await this.app.vault.adapter.exists(currentPath))) {
+          throw err;
+        }
+      }
     }
   }
 
