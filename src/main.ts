@@ -124,14 +124,14 @@ export default class WikiSyncPlugin extends Plugin {
     try {
       const result = await this.syncEngine.sync({ forceFull: !isBackground });
       this.settings.lastSyncTimestamp = Date.now();
-      if (!isBackground) {
-        if (result.added === 0 && result.modified === 0 && result.removed === 0) {
-          new Notice("Wiki Sync: Up to date (no changes).");
-        } else {
-          new Notice(
-            `Wiki Sync: Sync complete!\nAdded: ${result.added} | Modified: ${result.modified} | Deleted: ${result.removed}`
-          );
-        }
+      const hasChanges = result.added > 0 || result.modified > 0 || result.removed > 0;
+      if (!isBackground && !hasChanges) {
+        new Notice("Wiki Sync: Up to date (no changes).");
+      }
+      if (hasChanges) {
+        new Notice(
+          `Wiki Sync: Sync complete!\nAdded: ${result.added} | Modified: ${result.modified} | Deleted: ${result.removed}`
+        );
       }
     } catch (err: any) {
       console.error("Wiki Sync Error:", err);
