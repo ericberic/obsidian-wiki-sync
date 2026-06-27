@@ -719,5 +719,25 @@ describe("SyncEngine", () => {
       expect(mockVault.adapter.remove).toHaveBeenCalledWith("wiki-mirror/notes/page.md");
       expect(filesByPath.has("wiki-mirror/stale.md")).toBe(false);
     });
+
+    test("recovers ghost files on force full sync even if not in incremental changes", async () => {
+      mockVault.createBinary
+        .mockRejectedValueOnce(new Error("File already exists."))
+        .mockResolvedValueOnce({} as any);
+      
+      mockGithub.getHeadSha.mockResolvedValue("head-sha-123");
+      mockGithub.getTree.mockResolvedValue({
+        truncated: false,
+        tree: [{ path: "wiki/syntheses/core-values-discussion-guide.md", type: "blob", sha: "sha-guide" }],
+      });
+      mockGithub.downloadFile.mockResolvedValue(toArrayBuffer("Guide Content"));
+
+      const result = await engine.sync({ forceFull: true });
+
+      expect(result.added).toBe(1);
+      expect(mockVault.createBinary).toHaveBeenCalledTimes(2);
+      expect(mockVault.createBinary).toHaveBeenLastCalledWith("syntheses/core-values-discussion-guide.md", anyArrayBuffer);
+      expect(mockVault.adapter.remove).toHaveBeenCalledWith("syntheses/core-values-discussion-guide.md");
+    });
   });
 });
