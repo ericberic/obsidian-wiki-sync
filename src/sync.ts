@@ -140,7 +140,10 @@ export class SyncEngine {
     return files.filter((item) => {
       if (item.type !== "blob") return false;
       if (repoPrefix && !item.path.startsWith(repoPrefix)) return false;
-      return !this.isExcluded(this.getVaultPath(item.path));
+      const vaultPath = this.getVaultPath(item.path);
+      const parts = vaultPath.split("/");
+      if (parts.some((part) => part.startsWith("."))) return false;
+      return !this.isExcluded(vaultPath);
     });
   }
 
@@ -148,7 +151,10 @@ export class SyncEngine {
     const repoPrefix = this.getRepoPrefix();
     return changedFiles.filter((change) => {
       if (repoPrefix && !change.path.startsWith(repoPrefix)) return false;
-      return !this.isExcluded(this.getVaultPath(change.path));
+      const vaultPath = this.getVaultPath(change.path);
+      const parts = vaultPath.split("/");
+      if (parts.some((part) => part.startsWith("."))) return false;
+      return !this.isExcluded(vaultPath);
     });
   }
 
@@ -192,11 +198,13 @@ export class SyncEngine {
     if (existingFile) {
       await this.app.vault.trash(existingFile, true);
     }
+
     try {
       await this.app.vault.createBinary(vaultPath, content);
     } catch (err) {
       if (await this.app.vault.adapter.exists(vaultPath)) {
-        await this.app.vault.adapter.writeBinary(vaultPath, content);
+        await this.app.vault.adapter.remove(vaultPath);
+        await this.app.vault.createBinary(vaultPath, content);
       } else {
         throw err;
       }

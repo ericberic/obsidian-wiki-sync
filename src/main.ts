@@ -42,6 +42,14 @@ export default class WikiSyncPlugin extends Plugin {
       },
     });
 
+    this.addCommand({
+      id: "force-full-sync",
+      name: "Force full sync",
+      callback: () => {
+        this.runSync(false, true);
+      },
+    });
+
     // Register settings tab
     this.addSettingTab(new WikiSyncSettingTab(this.app, this));
 
@@ -99,7 +107,7 @@ export default class WikiSyncPlugin extends Plugin {
     }
   }
 
-  async runSync(isBackground = false): Promise<void> {
+  async runSync(isBackground = false, forceFull = false): Promise<void> {
     if (this.isSyncing) {
       if (!isBackground) {
         new Notice("Wiki Sync is already running.");
@@ -122,7 +130,7 @@ export default class WikiSyncPlugin extends Plugin {
     }
 
     try {
-      const result = await this.syncEngine.sync({ forceFull: !isBackground });
+      const result = await this.syncEngine.sync({ forceFull });
       this.settings.lastSyncTimestamp = Date.now();
       const hasChanges = result.added > 0 || result.modified > 0 || result.removed > 0;
       if (!isBackground && !hasChanges) {

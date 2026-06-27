@@ -314,7 +314,11 @@ var SyncEngine = class {
         return false;
       if (repoPrefix && !item.path.startsWith(repoPrefix))
         return false;
-      return !this.isExcluded(this.getVaultPath(item.path));
+      const vaultPath = this.getVaultPath(item.path);
+      const parts = vaultPath.split("/");
+      if (parts.some((part) => part.startsWith(".")))
+        return false;
+      return !this.isExcluded(vaultPath);
     });
   }
   filterChangedFiles(changedFiles) {
@@ -322,7 +326,11 @@ var SyncEngine = class {
     return changedFiles.filter((change) => {
       if (repoPrefix && !change.path.startsWith(repoPrefix))
         return false;
-      return !this.isExcluded(this.getVaultPath(change.path));
+      const vaultPath = this.getVaultPath(change.path);
+      const parts = vaultPath.split("/");
+      if (parts.some((part) => part.startsWith(".")))
+        return false;
+      return !this.isExcluded(vaultPath);
     });
   }
   sortIndexFirst(files) {
@@ -363,7 +371,8 @@ var SyncEngine = class {
       await this.app.vault.createBinary(vaultPath, content);
     } catch (err) {
       if (await this.app.vault.adapter.exists(vaultPath)) {
-        await this.app.vault.adapter.writeBinary(vaultPath, content);
+        await this.app.vault.adapter.remove(vaultPath);
+        await this.app.vault.createBinary(vaultPath, content);
       } else {
         throw err;
       }
@@ -608,6 +617,13 @@ var WikiSyncPlugin = class extends import_obsidian4.Plugin {
         this.runSync();
       }
     });
+    this.addCommand({
+      id: "force-full-sync",
+      name: "Force full sync",
+      callback: () => {
+        this.runSync(false, true);
+      }
+    });
     this.addSettingTab(new WikiSyncSettingTab(this.app, this));
     this.registerInterval(window.setInterval(() => {
       this.checkAutoSync();
@@ -655,7 +671,7 @@ var WikiSyncPlugin = class extends import_obsidian4.Plugin {
       }
     }
   }
-  async runSync(isBackground = false) {
+  async runSync(isBackground = false, forceFull = false) {
     if (this.isSyncing) {
       if (!isBackground) {
         new import_obsidian4.Notice("Wiki Sync is already running.");
@@ -674,7 +690,7 @@ var WikiSyncPlugin = class extends import_obsidian4.Plugin {
       new import_obsidian4.Notice("Wiki Sync: Pulling from GitHub...");
     }
     try {
-      const result = await this.syncEngine.sync({ forceFull: !isBackground });
+      const result = await this.syncEngine.sync({ forceFull });
       this.settings.lastSyncTimestamp = Date.now();
       const hasChanges = result.added > 0 || result.modified > 0 || result.removed > 0;
       if (!isBackground && !hasChanges) {

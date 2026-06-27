@@ -143,6 +143,7 @@ describe("SyncEngine", () => {
       adapter: {
         writeBinary: jest.fn().mockResolvedValue(undefined),
         exists: jest.fn().mockResolvedValue(true),
+        remove: jest.fn().mockResolvedValue(undefined),
       },
     };
 
@@ -673,8 +674,10 @@ describe("SyncEngine", () => {
       expect(mockVault.createFolder).toHaveBeenCalledWith("notes");
     });
 
-    test("createBinary failure falls back to adapter.writeBinary when file exists on disk but not in cache", async () => {
-      mockVault.createBinary.mockRejectedValue(new Error("File already exists."));
+    test("createBinary failure falls back to adapter.remove and retrying createBinary when file exists on disk but not in cache", async () => {
+      mockVault.createBinary
+        .mockRejectedValueOnce(new Error("File already exists."))
+        .mockResolvedValueOnce({} as any);
       mockGithub.getHeadSha.mockResolvedValue("head-sha-123");
       mockGithub.getTree.mockResolvedValue({
         truncated: false,
@@ -685,8 +688,9 @@ describe("SyncEngine", () => {
       const result = await engine.sync();
 
       expect(result.added).toBe(1);
-      expect(mockVault.createBinary).toHaveBeenCalledWith("index.md", anyArrayBuffer);
-      expect(mockVault.adapter.writeBinary).toHaveBeenCalledWith("index.md", anyArrayBuffer);
+      expect(mockVault.createBinary).toHaveBeenCalledTimes(2);
+      expect(mockVault.createBinary).toHaveBeenLastCalledWith("index.md", anyArrayBuffer);
+      expect(mockVault.adapter.remove).toHaveBeenCalledWith("index.md");
     });
 
     test("sync completes and prunes stale files even after cache-miss recoveries", async () => {
@@ -697,7 +701,9 @@ describe("SyncEngine", () => {
       buildHierarchy();
 
       mockVault.createFolder.mockRejectedValue(new Error("File already exists."));
-      mockVault.createBinary.mockRejectedValue(new Error("File already exists."));
+      mockVault.createBinary
+        .mockRejectedValueOnce(new Error("File already exists."))
+        .mockResolvedValueOnce({} as any);
       mockGithub.getHeadSha.mockResolvedValue("head-sha-123");
       mockGithub.getTree.mockResolvedValue({
         truncated: false,
@@ -709,7 +715,8 @@ describe("SyncEngine", () => {
 
       expect(result.added).toBe(1);
       expect(result.removed).toBe(1);
-      expect(mockVault.adapter.writeBinary).toHaveBeenCalledWith("wiki-mirror/notes/page.md", anyArrayBuffer);
+      expect(mockVault.createBinary).toHaveBeenCalledTimes(2);
+      expect(mockVault.adapter.remove).toHaveBeenCalledWith("wiki-mirror/notes/page.md");
       expect(filesByPath.has("wiki-mirror/stale.md")).toBe(false);
     });
   });
