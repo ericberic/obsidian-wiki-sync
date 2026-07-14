@@ -98,7 +98,7 @@ export class WikiSyncSettingTab extends PluginSettingTab {
       .setDesc("Sync automatically at this interval. Set to 0 to disable.")
       .addText((text) =>
         text
-          .setPlaceholder("30")
+          .setPlaceholder("1")
           .setValue(String(this.plugin.settings.autoSyncIntervalMinutes))
           .onChange(async (value) => {
             const num = parseInt(value, 10);

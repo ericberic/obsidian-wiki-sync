@@ -6,7 +6,7 @@ export interface WikiSyncSettings {
   githubPat: string;
   lastSyncedSha: string;            // internal, not shown in UI
   syncOnOpen: boolean;              // default: true
-  autoSyncIntervalMinutes: number;  // default: 0 (disabled)
+  autoSyncIntervalMinutes: number;  // default: 1
   excludedPaths: string[];          // default: ["incoming", "_outbox", "raw"]
   lastSyncTimestamp?: number;       // default: 0
   allowDeleteAtVaultRoot: boolean;  // allow deleting root-level files and folders when vaultSubfolder is empty
@@ -20,7 +20,7 @@ export const DEFAULT_SETTINGS: WikiSyncSettings = {
   githubPat: "",
   lastSyncedSha: "",
   syncOnOpen: true,
-  autoSyncIntervalMinutes: 0,
+  autoSyncIntervalMinutes: 1,
   excludedPaths: ["incoming", "_outbox", "raw"],
   lastSyncTimestamp: 0,
   allowDeleteAtVaultRoot: false

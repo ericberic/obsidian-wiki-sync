@@ -32,7 +32,7 @@ interface WikiSyncSettings {
   githubPat: string;
   lastSyncedSha: string;            // internal, not shown in UI
   syncOnOpen: boolean;              // default: true
-  autoSyncIntervalMinutes: number;  // default: 0, disabled
+  autoSyncIntervalMinutes: number;  // default: 1
   excludedPaths: string[];          // default: ["incoming", "_outbox", "raw"]
   lastSyncTimestamp?: number;       // auto-sync scheduling
 }
