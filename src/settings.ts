@@ -95,14 +95,14 @@ export class WikiSyncSettingTab extends PluginSettingTab {
 
     new Setting(containerEl)
       .setName("Auto-Sync Interval (minutes)")
-      .setDesc("Sync automatically at this interval. Set to 0 to disable.")
+      .setDesc("Sync automatically at this interval. Set to 0 to disable; 1-minute sync polls GitHub frequently.")
       .addText((text) =>
         text
           .setPlaceholder("1")
           .setValue(String(this.plugin.settings.autoSyncIntervalMinutes))
           .onChange(async (value) => {
             const num = parseInt(value, 10);
-            this.plugin.settings.autoSyncIntervalMinutes = isNaN(num) ? 0 : Math.max(0, num);
+            this.plugin.settings.autoSyncIntervalMinutes = isNaN(num) ? 1 : Math.max(0, num);
             this.plugin.debouncedSaveSettings();
           })
       );
