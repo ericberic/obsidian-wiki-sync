@@ -1,0 +1,7 @@
+/* Styles for Wiki Sync */
+.wiki-sync-settings-note {
+  margin-top: 15px;
+  font-size: 0.85em;
+  color: var(--text-muted);
+  font-style: italic;
+}

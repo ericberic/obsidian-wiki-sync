@@ -1,0 +1,44 @@
+{
+  "name": "obsidian-wiki-sync",
+  "version": "1.3.1",
+  "description": "Pull-only, one-way sync of a folder from a GitHub repository into your vault. Works on mobile.",
+  "main": "main.js",
+  "scripts": {
+    "dev": "node esbuild.config.mjs",
+    "build": "tsc -noEmit -skipLibCheck && node esbuild.config.mjs production",
+    "test": "jest",
+    "lint": "eslint . --ext .ts"
+  },
+  "keywords": [
+    "obsidian",
+    "obsidian-plugin",
+    "git",
+    "github",
+    "sync"
+  ],
+  "author": "ericberic",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/ericberic/obsidian-wiki-sync.git"
+  },
+  "bugs": {
+    "url": "https://github.com/ericberic/obsidian-wiki-sync/issues"
+  },
+  "homepage": "https://github.com/ericberic/obsidian-wiki-sync#readme",
+  "devDependencies": {
+    "@types/jest": "^29.5.12",
+    "@types/node": "^20.11.24",
+    "@typescript-eslint/eslint-plugin": "^7.1.0",
+    "@typescript-eslint/parser": "^7.1.0",
+    "builtin-modules": "^3.3.0",
+    "esbuild": "^0.28.2",
+    "eslint": "^8.57.0",
+    "jest": "^29.7.0",
+    "jest-environment-jsdom": "^29.7.0",
+    "obsidian": "^1.5.0",
+    "ts-jest": "^29.1.2",
+    "tslib": "^2.6.2",
+    "typescript": "^5.3.3"
+  }
+}
